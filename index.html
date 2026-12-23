@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <title>DEAD AIR • Channel 09</title>
+    <meta name="theme-color" content="#080a09" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23ed3c30'/%3E%3Cpath d='M12 9v14l12-7z' fill='white'/%3E%3C/svg%3E"
+    />
+    <link rel="preload" as="image" href="noon.webp" />
+    <link rel="preload" as="font" href="anton400.woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="game.js"></script>
+  </head>
+  <body>
+    <main id="display">
+      <div id="art"></div>
+      <canvas id="scene" hidden></canvas>
+      <div id="shade"></div>
+      <div id="alarm"></div>
+      <div id="hud" hidden>
+        <div id="objective">
+          <small id="room"></small><span id="goal"></span>
+          <div id="meter"></div>
+        </div>
+        <button id="pause" data-go="pause" aria-label="Pause"></button>
+        <div id="reticle"></div>
+        <div id="target"></div>
+        <div id="subtitle"></div>
+        <div id="help"></div>
+        <div id="touch">
+          <div id="stick"><b></b></div>
+          <button id="lt">L</button><button id="rt">R</button><button id="use">E</button>
+        </div>
+      </div>
+      <section id="ui">
+        <div id="frame"><i></i><i></i><i></i><i></i></div>
+        <header>
+          <div id="counter"><b></b> REC <time>00:00:00:00</time></div>
+          <div id="quick">
+            <button aria-label="Mute" data-go="sound"></button
+            ><button aria-label="Full screen" data-go="full"></button>
+          </div>
+        </header>
+        <section id="panel"></section>
+        <footer><span id="headphones"></span><span id="date">OCT 31 1989</span></footer>
+      </section>
+      <div id="scan"></div>
+      <div id="noise"></div>
+      <div id="flash"></div>
+    </main>
+  </body>
+</html>
