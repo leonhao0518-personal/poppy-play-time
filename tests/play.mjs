@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { chapters, endings } from '../src/script.js';
+import { chapters, endings, feeds, logs, wings } from '../src/script.js';
+import { routes, stop } from './routes.mjs';
+import { solveTerminal } from './puzzleSolutions.mjs';
 
 // Exercise the offline bundle. The production build never exposes testUI.
 const root = new URL('../', import.meta.url);
@@ -28,6 +30,7 @@ function play([action, arg]) {
   };
   check(ui.mode === 'play', 'Expected active play');
   const dt = 1 / 60;
+  const centre = -16 * g.step;
   function wait(seconds) {
     for (let i = 0; i < seconds / dt && ui.mode === 'play'; i++) g.update(dt);
   }
@@ -37,17 +40,21 @@ function play([action, arg]) {
       const dx = x - p.x,
         dz = z - p.z,
         len = Math.hypot(dx, dz);
-      if (len < 0.1) break;
+      if (len < 0.075) break;
       g.stick = [dx / len, -dz / len];
       g.update(dt);
+      if (g.flee) break;
     }
     g.resetInput();
-    check(ui.mode === 'finish' || Math.hypot(x - p.x, z - p.z) < 0.1, `Path blocked to ${x}, ${z}`);
+    check(Math.hypot(x - p.x, z - p.z) < 0.1, `Path blocked to ${x}, ${z}`);
   }
-  function shoot(device, hand) {
+  function aim(device) {
     check(device && !device.done, 'Expected an active device');
     g.cam.lookAt(device.hit);
-    check(g.aim().d === device, `Cannot aim at ${device.type} ${device.index}`);
+    check(g.aim().d === device, 'Cannot aim at ' + device.type + ' ' + (device.id ?? device.index));
+  }
+  function shoot(device, hand) {
+    aim(device);
     check(g.a[hand].mode === 'idle', 'Claw unavailable');
     g.fire(hand);
     check(g.a[hand].mode === 'out', 'Claw did not launch');
@@ -55,70 +62,150 @@ function play([action, arg]) {
   }
   function puzzle() {
     const r = g.step,
-      kind = g.data.types[r];
-    const parts = g.world.devices.filter((d) => d.room === r && d.type === kind);
-    const gate = g.world.gates[r];
+      kind = g.data.types[r],
+      parts = g.central,
+      gate = g.world.gates[r];
+    check(g.equipment && g.ready, 'Both terminals must be restored');
     check(!gate.open && gate.collider.height, 'Shutter must start locked');
     if (kind === 'link') {
       const socket = (pair, hand) => parts.find((d) => d.pair === pair && d.index === hand);
-      shoot(socket(0, 0), 1);
-      check(!gate.open && !socket(0, 0).done && g.a[1].mode === 'idle', 'Wrong claw accepted');
-      shoot(socket(0, 0), 0);
+      const crossed = parts.length === 4;
+      const left = socket(crossed ? 1 : 0, 0);
+      shoot(left, 1);
+      check(!left.done && g.a[1].mode === 'idle', 'Wrong claw accepted');
+      shoot(left, 0);
       check(g.a[0].mode === 'hold', 'First socket did not latch');
       g.fire(0);
       wait(0.5);
       check(g.a[0].mode === 'idle', 'Held cable did not release');
-      shoot(socket(0, 0), 0);
-      if (parts.length === 4) {
+      shoot(left, 0);
+      if (crossed) {
         shoot(socket(1, 1), 1);
-        check(!socket(0, 0).done && !socket(1, 1).done && g.a[0].mode === 'hold', 'Mismatched pair accepted');
+        check(!left.done && !socket(1, 1).done && g.a[0].mode === 'hold', 'Mismatched pair accepted');
       }
       shoot(socket(0, 1), 1);
-      if (parts.length === 4) {
-        check(!gate.open, 'A single pair unlocked the double circuit');
+      if (crossed) {
+        check(!gate.open && g.progress.links === 1, 'A single pair unlocked the double circuit');
         shoot(socket(1, 1), 1);
-        shoot(socket(1, 0), 0);
+        shoot(socket(0, 0), 0);
       }
-    } else if (kind === 'reel') {
-      shoot(parts[0], 0);
-      check(!gate.open, 'First reel unlocked the shutter');
-      walk(0, -16 * r - 1);
-      for (let i = 1; i < parts.length; i++) shoot(parts[i], i % 2);
-    } else if (kind === 'tone') {
-      walk(0, 1 - 16 * r);
-      const notes = g.data.codes;
-      const chime = (num) => parts.find((d) => d.index + 1 === num);
+    } else {
+      if (kind === 'reel') walk(0, centre + 3);
+      // Player solutions decoded from the paired instructions, independent of game logic.
+      const sequence = [
+        null,
+        [3, 2, 1, 3, 1],
+        [3, 1, 4, 2, 1, 3],
+        null,
+        [2, 3, 1, 2, 2, 1, 3],
+        [4, 3, 2, 2, 1, 4, 3, 1],
+      ][g.ch * 2 + r];
+      const numbered = (n) => parts.find((d) => d.index + 1 === n);
       g.clue();
-      check(g.helpEl.textContent.includes(notes.join('   •   ')), 'Playback clue missing');
-      shoot(chime(notes[0]), 0);
-      check(g.chain === 1, 'First tone missed');
-      shoot(chime((notes[1] % 4) + 1), 1);
-      check(g.chain === 0 && !gate.open, 'Incorrect sequence did not reset');
-      notes.forEach((note, i) => shoot(chime(note), i % 2));
-    } else throw new Error('Unknown puzzle ' + kind);
+      g.clue();
+      check(g.sayEl.textContent.includes(sequence.join('   •   ')), 'Playback clue missing');
+      shoot(numbered(sequence[0]), 0);
+      check(g.progress.sequence.length === 1 && !gate.open, 'First input not registered');
+      shoot(numbered((sequence[1] % parts.length) + 1), 1);
+      check(g.progress.sequence.length === 0 && !gate.open, 'Incorrect sequence did not reset');
+      sequence.forEach((n, i) => shoot(numbered(n), i % 2));
+    }
     wait(0.9);
     check(gate.open && !gate.collider.height && parts.every((d) => d.done), 'Puzzle did not open the shutter');
-    walk(0, r === 0 ? -9.4 : -24.8);
+    walk(0, r === 0 ? -9.4 : -24.82);
     check(g.step === r + 1, 'Checkpoint did not advance');
   }
 
-  if (action === 'puzzle') puzzle();
-  else if (action === 'caught') {
-    check(g.flee && g.enemy.root.visible, 'Chase did not begin');
+  // Use the normal mouse, touch and keyboard listeners. Test auto-steering
+  // every frame so a shortcut through a collision box cannot pass unnoticed.
+  function chase(fail) {
+    check(g.flee && g.enemy.root.visible === !g.practice, 'Chase did not begin');
+    const origin = p.z;
     wait(5);
-    check(g.caught && ui.mode === 'failed', 'Standing still did not trigger defeat');
-  } else if (action === 'escape') {
-    check(g.flee && g.enemy.root.visible, 'Expected active chase');
-    for (const { z, s, edge } of g.world.turns) {
-      const x = -s * (edge + 0.96);
-      walk(x, z + 1.35);
-      walk(x, z - 1.35);
+    check(p.z === origin && !g.caught && !g.running, 'Moved or caught before starting');
+    function hold(on) {
+      if (g.ch === 1) {
+        window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: 'KeyW' }));
+      } else {
+        document
+          .querySelector('#scene')
+          .dispatchEvent(
+            new PointerEvent(on ? 'pointerdown' : 'pointerup', {
+              pointerType: g.ch === 2 ? 'touch' : 'mouse',
+              bubbles: true,
+              button: 0,
+            }),
+          );
+      }
     }
-    walk(0, -60.75);
-    check(!g.caught && !g.flee, 'Chase not survived');
-    if (g.ch === 2) check(g.step === 3, 'Master feed checkpoint missing');
+    hold(true);
+    wait(0.4);
+    check(g.running && p.z < origin, 'Holding did not start escape');
+    hold(false);
+    if (fail) {
+      wait(6);
+      check(g.caught && ui.mode === 'failed', 'Stopping too long did not trigger defeat');
+      return;
+    }
+    const stopped = p.z;
+    wait(g.practice ? 5 : 0.4);
+    check(p.z === stopped && !g.caught, 'Release did not pause movement safely');
+    hold(true);
+    const turn = g.world.turns[0];
+    let cleared = false;
+    for (let i = 0; i < 3 * 60 && g.flee; i++) {
+      g.update(dt);
+      if (Math.abs(p.z - turn.z) < 1) {
+        check(-p.x * turn.s > turn.edge + 0.32, 'Auto-steering cut through the barrier');
+        cleared = true;
+      }
+    }
+    hold(false);
+    check(cleared && !g.caught && !g.flee, 'Short escape did not finish');
+    if (g.practice) check(ui.mode === 'practiceEnd', 'Practice did not finish safely');
+    else if (g.ch === 2) check(g.step === 3 && ui.mode === 'play', 'Master feed checkpoint missing');
     else check(ui.mode === 'finish' && g.ending === -1, 'Chapter did not finish');
+  }
+
+  if (action === 'puzzle') puzzle();
+  else if (action === 'escape' || action === 'caught') chase(action === 'caught');
+  else if (action === 'centre') {
+    walk(0, centre);
+    if (!g.equipment) {
+      aim(g.central[0]);
+      g.fire(0);
+      check(g.a[0].mode === 'idle', 'Fired before equipping launchers');
+    }
+  } else if (action === 'use') {
+    const { id, type, path } = arg;
+    for (const [x, z] of path) walk(x, z);
+    const device = g.world.devices.find((d) => d.type === type && d.id === id);
+    aim(device);
+    if (type === 'kit') check(g.carrier.visible && !g.equipment, 'Launcher display missing');
+    g.use();
+    if (type === 'kit') {
+      wait(0.1);
+      check(g.equipment && !g.carrier.visible, 'Launchers were not equipped');
+    } else check(ui.mode === 'field', 'Field interaction failed for ' + type);
+  } else if (action === 'back') {
+    for (const [x, z] of arg) walk(x, z);
+    walk(0, centre);
+    if (!g.ready) {
+      if (g.data.types[g.step] === 'reel') walk(0, centre + 3);
+      shoot(g.central[0], 0);
+      walk(0, centre);
+      check(
+        !g.progress.open && !g.progress.links && !g.progress.sequence.length && g.a[0].mode === 'idle',
+        'Studio enabled with only one restored terminal',
+      );
+    }
   } else if (action === 'choose') {
+    if (arg === 2) {
+      aim(g.world.devices.find((d) => d.type === 'return'));
+      g.use();
+      check(ui.mode === 'field', 'Return keypad did not open');
+      return;
+    }
     const device = g.world.devices.find((d) => d.type === 'choice' && d.index === arg);
     shoot(device, 1 - arg);
     check(ui.mode === 'finish' && g.ending === arg, 'Final switch did not work');
@@ -168,7 +255,7 @@ try {
       }),
       ['play', ch, step, true, true],
     );
-    await checkpoint(ch, step);
+    if (button !== 'practice') await checkpoint(ch, step);
   }
   // Managed Chromium can deny file: navigation. Serve these same assets
   // from memory via Playwright in that case. No network or server is needed.
@@ -185,12 +272,70 @@ try {
     });
     await page.goto(origin + '/index.html');
   }
+  const field = page.locator('#consoleHost');
+  async function closeField() {
+    assert.equal(await page.evaluate(() => window.testUI.mode), 'field');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => window.testUI.mode), 'play');
+  }
+  async function wing(id) {
+    const path = routes[id],
+      manual = stop[id];
+    const use = (type, points) => run('use', { id, type, path: points });
+    await use('manual', path.slice(0, manual + 1));
+    assert.equal(await field.locator('h2').textContent(), wings[id]);
+    assert.equal(await field.locator('.memo p').textContent(), logs[id][1]);
+    await closeField();
+    if (id === 0) {
+      await use('kit', [path[4]]);
+      assert.ok((await read()).progress.gear);
+    }
+    await use('terminal', path.slice(id === 0 ? 5 : manual + 1));
+    // Save one move, reload in the workshop, and check that both the
+    // player's physical location and the unfinished board are restored.
+    if (id === 0) {
+      await field.locator('[data-part="0"]').click();
+      const { progress } = await read();
+      assert.ok(progress.gear && progress.desk[0].read);
+      assert.equal(progress.desk[0].draft.moves, 1);
+      await page.reload();
+      await begin('continue', 0);
+      assert.deepEqual((await read()).progress, progress);
+      await use('terminal', []);
+      assert.equal(await field.locator('[data-op="undo"]').isEnabled(), true);
+      await field.locator('[data-op="undo"]').click();
+      assert.equal((await read()).progress.desk[0].draft.moves, 0);
+    }
+    await page.evaluate(solveTerminal, id);
+    const desk = (await read()).progress.desk[id % 2];
+    assert.ok(desk.solved && desk.read && !desk.draft, 'Failed to restore ' + wings[id]);
+    assert.equal(await field.locator('.receipt .instruction p').textContent(), feeds[id >> 1].clues[id % 2]);
+    await closeField();
+    await run('back', path.slice(0, -1).reverse());
+    console.log('Restored', wings[id]);
+  }
+
+  async function studio(index) {
+    await run('centre');
+    await wing(2 * index);
+    await wing(2 * index + 1);
+    await page.keyboard.press('m');
+    assert.equal(await field.locator('svg.plan').count(), 1);
+    assert.deepEqual(await field.locator('.notes p').allTextContents(), feeds[index].clues);
+    await field.locator('[data-field="hint"]').click();
+    assert.equal(await field.locator('.hintbox div').textContent(), feeds[index].hint);
+    await closeField();
+    await run('puzzle');
+  }
   assert.equal(await page.locator('[data-go="continue"]').count(), 0);
-  await click('controls');
-  await click('back');
   await click('settings');
   await page.locator('#quiet').check();
   await click('back');
+  await click('controls');
+  await begin('practice', 0, 2);
+  await run('escape');
+  assert.equal((await read()).checkpoint, undefined);
+  await click('menu');
   await begin('new', 0);
   await page.keyboard.press('f');
   assert.equal(await page.evaluate(() => window.testUI.game.light.visible), false);
@@ -206,14 +351,15 @@ try {
       (await read()).tapes,
       Array.from({ length: ch + 1 }, (_, i) => i),
     );
-    await run('puzzle');
+    await studio(ch * 2);
+
     await checkpoint(ch, 1);
     if (ch === 0) {
       await page.reload();
       await begin('continue', ch, 1);
       assert.equal(await page.evaluate(() => window.testUI.opts.quiet), true);
     }
-    await run('puzzle');
+    await studio(ch * 2 + 1);
     await checkpoint(ch, 2);
     if (ch === 0) {
       await run('caught');
@@ -229,6 +375,12 @@ try {
   for (const [i, [name, story]] of endings.entries()) {
     if (i) await begin('choice', 2, 3);
     await run('choose', i);
+    if (i === 2) {
+      const press = (n) => field.locator('[data-digit="' + n + '"]').click();
+      for (const n of [4, 9, 2]) await press(n);
+      assert.equal(await field.locator('output').textContent(), 'NO SIGNAL');
+      for (const n of [2, 4, 9]) await press(n);
+    }
     assert.equal(await page.locator('#panel h2').textContent(), name);
     assert.ok((await page.locator('#panel').textContent()).includes(story));
     assert.equal((await read()).checkpoint, undefined);
@@ -238,7 +390,7 @@ try {
   assert.equal(await page.locator('[data-go="continue"]').count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    'Offline walkthrough passed. All tapes, six puzzles, saves, retry, three chases and both endings.',
+    'Offline walkthrough passed. All tapes, launchers, 12 terminals, six studio puzzles, saves, practice, retry, three escapes and three endings.',
   );
 } finally {
   await browser.close();

@@ -1,30 +1,49 @@
-# Dead Air
+# Dead Air · Extended Cut
 
-An original, short first-person horror game in English. Three chapters, six puzzle rooms, three escapes and two endings.
+An original first-person horror game in English. Explore three chapters of a deserted TV station, repair twelve wings, solve six studio puzzles and find one of three endings.
 
 ![Mr. Noon in the Channel 09 studio](art/noon.webp)
 
 On October 31, 1989, Channel 09 broadcasts for the first time in twelve years. The voice coming through belongs to your missing sister, June. As Rae, a broadcast engineer, find her recordings and trace the signal through the abandoned station.
 
-## Play
+## Your first shift
 
-Select **New Game** to start in Studio A or **Chapters** to play any chapter. Aim at a socket until the reticle changes. Connect the turquoise L socket with your left claw, then the orange R socket with your right. Listen to the cassette under the static-filled TV before leaving each studio. In the service tunnel, sprint through the gaps marked by green arrows.
+1. Select **New Game** to start empty-handed in Studio A. Look for the west entrance to the Prop Workshop. Follow the gold arrows to a service manual. Its last line tells you where to search for the **twin cable launchers**.
+2. Aim at the tools on the rack, move close, and click or press **E**. The two launchers are required for repairs and for operating studio equipment.
+3. Find the green terminal in each wing. Read the wing’s yellow manual to recover its missing instructions. Repair both terminals to restore power. Each prints half of a clue for the studio. There is no time limit on a repair.
+4. Open the map with **M**. It shows which way you’re facing, the manuals, terminals, cassette and your recovered clues. A dotted line marks the way out of each repaired wing. Combine both slips to operate the studio equipment and open the next shutter.
+5. Listen to the tape under the TV with static in the first studio of each chapter. Keep track of the labels. They unlock a third possibility at the master feed.
+
+The six pairs of terminal puzzles cover signal routing, schedule deduction, sliding racks, linked lights, tank transfers and coupled dials. Each puzzle type has a harder second version. **Undo**, **Reset** and optional hints are available at every terminal.
+
+## Controls
 
 | Action | Keyboard and mouse |
 | --- | --- |
-| Move / sprint | WASD / hold Shift |
+| Walk forward | Hold W, Space or the middle mouse button |
+| Move / sprint while exploring | WASD / hold Shift |
 | Look | Mouse or arrow keys |
-| Fire or recall left / right claw | Left / right mouse button, or Q / R |
-| Hear the nearby tape | E |
+| Pick up, read, play a tape or use a terminal | Aim and click or press E |
+| Fire or recall the left / right claw | Left / right mouse button, or Q / R |
+| Map and field notes | M |
 | Toggle flashlight | F |
-| Show hint | H |
-| Pause | P or Esc |
+| Get help with the current objective | H |
+| Pause / close a panel | P to pause, Esc to pause or close a panel |
+| Escape | Hold left click, W, Space or Up |
 
-On touchscreens use the left stick, swipe to aim, and tap L, R or E. Push the stick to its outer edge to sprint. Landscape orientation provides the widest view.
+On touchscreens, use the left stick to walk, swipe to aim, and tap E to interact. L and R appear after you equip the launchers. Tap M for the map. Landscape orientation gives the widest view. Short screens can scroll within panels.
 
-The browser saves checkpoints, heard recordings and settings on that device. **Continue** resumes from a room entrance. Starting a chapter replaces the current checkpoint. **Replay Choice** lets you try the other ending.
+### Escapes
 
-The game includes jump scares, flickering lights and sudden sounds. **Settings** includes volume, look speed, brightness and reduced flicker and motion. All cassette dialogue is captioned.
+Each chapter ends with one short run. Wait for the prompt. Hold **one** button or keep a finger on the screen for about 2.5 seconds of game time. The game handles steering and sprinting. A brief release is safe, but once the run starts, stopping too long lets Mr. Noon catch you. Retry starts at the tunnel entrance.
+
+Use **Controls → Practice Escape** on the title screen to try the run with no pursuer. It leaves your story checkpoint untouched.
+
+## Saves and accessibility
+
+**Continue** loads the last checkpoint in the same browser. Picking up the launchers, reading a manual, making a terminal move, completing a circuit, entering a sequence and passing a shutter save progress. Changing chapters or starting a new game replaces the story checkpoint. Selecting Chapter 2 or 3 directly assumes you collected the launchers earlier. Recordings and settings carry over. **Replay Choice** lets you try a different ending.
+
+The game includes jump scares, flickering lights and sudden sounds. **Settings** includes volume, look speed, brightness and reduced flicker and motion. All cassette dialogue is captioned. The station pauses while you read a note, look at the map or work on a repair.
 
 ## Build and run
 
@@ -40,7 +59,7 @@ The HTTP server serves only the built files in `dist/` and listens on port 3000 
 
 ## Verify
 
-`npm test` builds a separate test bundle and runs a deterministic Chromium walkthrough. Set `CHROMIUM_PATH` if Chromium is installed somewhere other than `/usr/bin/chromium`. The test uses real game movement, aiming and collisions, skips redundant draws between checkpoints and checks both endings, including an intentional capture and retry.
+`npm test` builds a separate test bundle and runs a deterministic Chromium walkthrough. Set `CHROMIUM_PATH` if Chromium is installed somewhere other than `/usr/bin/chromium`. The walkthrough uses in-game movement, collision checks, aiming and terminal buttons. It tests the launcher pickup, mid-repair reload, maps, all puzzles, wrong inputs, practice, capture and retry, short escapes and all three endings. It skips redundant draws between checkpoints.
 
 ## Credits
 

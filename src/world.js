@@ -1,17 +1,19 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { maps, random } from './surface.js';
-import { chapters } from './script.js';
+import { chapters, wings } from './script.js';
+import { buildWing } from './wings.js';
 import { decorate } from './props.js';
 
 const V = T.Vector3,
   up = new V(0, 1, 0);
 export const hues = ['#28e1f4', '#ff782a', '#ffd259', '#62f5a9', '#ff5551'];
-export const steps = [-30, -37, -44, -51, -58];
+export const tunnel = { start: -24.75, end: -40.5, barrier: -32.6, speed: 6.3 };
 export function buildWorld(ch) {
   const root = new T.Group(),
     blocks = [],
     devices = [],
+    trails = {},
     gates = [],
     lamps = [],
     drops = [];
@@ -24,7 +26,8 @@ export function buildWorld(ch) {
     plane = new T.PlaneGeometry();
   const sphere = new T.SphereGeometry(1, 16, 10);
   const mats = new Map(),
-    staticRooms = [[], [], []];
+    staticRooms = Array.from({ length: 7 }, () => []);
+  let sector = null;
   const torch = { value: 1 },
     brightness = { value: 1 };
   // Bake the static stage lights once. Only the player's beam needs to move.
@@ -95,7 +98,7 @@ export function buildWorld(ch) {
     if (rx !== 1 || ry !== 1)
       for (let i = 0; i < n.count; i++)
         g.attributes.uv.setXY(i, g.attributes.uv.getX(i) * rx, g.attributes.uv.getY(i) * ry);
-    const key = m.id + '-' + (z > -8 ? 0 : z > -24 ? 1 : 2);
+    const key = m.id + '-' + (sector ?? (z > -8 ? 0 : z > -24 ? 1 : 2));
     if (!batch.has(key)) batch.set(key, [m, []]);
     batch.get(key)[1].push(g);
   }
@@ -336,10 +339,48 @@ export function buildWorld(ch) {
     panel(0, 0, z, 18, 16, map.floor, 0, flat, 'matte', 0xffffff, 3, 16 / 6);
     box(0, 6.1, z, 18, 0.2, 16, 0x252426);
     for (const s of [-1, 1]) {
-      panel(9 * s, 3, z, 16, 6, map.wall, flat * s, 0, 'matte', 0xffffff, 4, 1);
-      block(9.1 * s, z, 0.2, 16);
+      const wing = ch * 4 + 2 * r + (s > 0 ? 1 : 0);
+      const name = wings[wing].toUpperCase(),
+        tint = s < 0 ? '#ffd288' : '#75f0e1';
+      for (let dir of [-1, 1]) {
+        const q = z + dir * 5;
+        box(9.1 * s, 3, q, 0.18, 6, 6, 0x473b2b);
+        panel(9 * s, 3, q, 6, 6, map.wall, flat * s, 0, 'matte', 0xffffff, 1.5);
+        panel(9.2 * s, 3, q, 6, 6, map.wall, -flat * s, 0, 'matte', 0xa7967b, 1.5);
+        block(9.1 * s, q, 0.2, 6);
+        box(8.99 * s, 1.97, z + dir * 2, 0.36, 3.94, 0.23, 0x3e3936);
+        box(8.79 * s, 1.97, z + dir * 2, 0.058, 3.7, 0.087, s < 0 ? '+fca555' : '+33c3b5');
+        box(s * 8.93, 3, z + dir * 6.4, 0.26, 6, 0.2, 0x3a3023);
+      }
+      box(9 * s, 4.95, z, 0.39, 2.1, 4.12, 0x302d2a);
+      sign(
+        8.78 * s,
+        4.35,
+        z,
+        3.96,
+        0.66,
+        (s < 0 ? 'W  /  ' : 'E  /  ') + name,
+        tint,
+        '#241f1d',
+        true,
+        flat * s,
+      );
+      for (let i = 0; i < 5; i++) {
+        box(s * (5.7 + i * 0.72), 0.014, z, 0.55, 0.018, 0.13, s < 0 ? 0xe8a543 : 0x38bcae);
+      }
+      // Road signs face the arriving engineer, even on a small field of view.
+      sign(
+        s * 4.98,
+        3.57,
+        back + 1.93,
+        3.32,
+        0.49,
+        (s < 0 ? '<   ' : '') + name + (s > 0 ? '   >' : ''),
+        tint,
+        '#1b1b1b',
+        true,
+      );
       shadow(s * 8.9, z, 3, 22);
-      for (let i = 0; i < 4; i++) box(s * 8.93, 3, z - 7.9 + 4 * i, 0.26, 6, 0.2, 0x3a3023);
       let a = r ? 5.76 : 5.37;
       if (!r && ch !== 2) curtains(s * a, back + 1.15, 2.8, 5.48, ch === 1 ? 0x343460 : 0x932523);
       else {
@@ -422,20 +463,20 @@ export function buildWorld(ch) {
     if (r === 0) tape(r);
     if (kind === 'link') {
       for (let i = 0; i < 2; i++) device(r, kind, (2 * i - 1) * 3.15, 1.73, z - 3.84, i);
-      if (ch === 1) for (let i = 0; i < 2; i++) device(r, kind, (1 - 2 * i) * 5.15, 2.08, z + 2.7, i, 1);
+      if (ch === 1) for (let i = 0; i < 2; i++) device(r, kind, (1 - 2 * i) * 5.15, 2.08, z - 1.52, i, 1);
     } else if (kind === 'tone') {
       for (let i = 0; i < 4; i++)
         device(r, kind, [-4.94, -2.62, 2.62, 4.94][i], 1.55, z - 3.27 + 0.5 * (i % 2), i);
-      tv(0, 2.87, back + 0.19, 2.13, 0, 'cue' + data.codes.join(' '));
+      tv(0, 2.87, back + 0.19, 2.13, 0, 'cueW + E');
       // Mount the cue monitor above head height so the open door is passable.
     } else {
-      device(r, kind, -4.5, 1.43, z + 2.2, 0);
-      device(r, kind, 4.9, 2.25, z - 3.35, 1);
-      if (ch === 2) device(r, kind, -3.67, 2.76, z - 4.42, 2);
+      device(r, kind, -4.34, 1.68, z - 2.96, 0);
+      device(r, kind, -2.22, 2.33, z - 4.48, 1);
+      device(r, kind, 4.24, 1.88, z - 3.09, 2);
       for (const s of [-1, 1]) {
         for (let i = 0; i < 2; i++) {
-          let x = s * (2.45 + i * 1.14),
-            q = z + 0.27 * s;
+          let x = s * (5.82 + i * 1.14),
+            q = z - 2.14;
           vertical(x, q, 1.23, 1.15, 1, 0x3b3730);
           tv(x, 1.62, q, 1.03, 0, rand() > 0.54 ? 'bars' : 'noise');
           if (i) tv(x, 2.46, q, 1.04, 0, 'noon');
@@ -483,17 +524,18 @@ export function buildWorld(ch) {
   sign(0, 2.49, 7.94, 3, 0.78, 'NO RE-ENTRY', '#ddd3b0', '#68231c', false, Math.PI);
   roomSet(0);
   roomSet(1);
-  const turns = [];
+  const steps = [tunnel.barrier, -39],
+    turns = [];
   for (let s of [-1, 1]) {
-    block(s * 4.65, -44, 0.3, 40);
-    panel(s * 4.5, 3, -44, 40, 6, map.wall, s * flat, 0, 'matte', 0x888888, 10);
+    block(s * 4.65, -34, 0.3, 20);
+    panel(s * 4.5, 3, -34, 20, 6, map.wall, s * flat, 0, 'matte', 0x888888, 5);
   }
-  panel(0, 0, -44, 9, 40, map.floor, 0, flat, 'matte', 0xaaa699, 1.5, 6.7);
-  box(0, 5.2, -44, 9, 0.4, 40, 0x241f1e);
-  for (let i = 0; i < 5; i++) {
+  panel(0, 0, -34, 9, 20, map.floor, 0, flat, 'matte', 0xaaa699, 1.5, 3.35);
+  box(0, 5.2, -34, 9, 0.4, 20, 0x241f1e);
+  for (let i = 0; i < steps.length; i++) {
     const z = steps[i],
       s = (i + ch) % 2 ? -1 : 1,
-      last = i > ch + 2;
+      last = i > 0;
     if (!last) {
       let edge = [0.05, 0.56, 0.85][ch];
       const w = 4.5 + edge,
@@ -518,21 +560,25 @@ export function buildWorld(ch) {
       box(k * 4.4, 2.44, z + 0.46, 0.24, 4.8, 0.38, 0x2a2824);
     }
   }
-  point(0, 3.9, -43, 0xff3418, 31, 21);
-  block(0, -64, 9, 0.5);
-  box(0, 2.5, -64, 9, 5, 0.42, 0x20453e);
-  sign(0, 3.39, -63.72, 3.3, 0.79, ch === 2 ? 'MASTER FEED' : 'EXIT', '#e3ffde', '#086147', true);
-  glow(0, 3.45, -63.51, 6, 3, 0x3afbb3);
+  point(0, 3.9, -32, 0xff3418, 31, 21);
+  block(0, -44, 9, 0.5);
+  box(0, 2.5, -44, 9, 5, 0.42, 0x20453e);
+  sign(0, 3.39, -43.72, 3.3, 0.79, ch === 2 ? 'MASTER FEED' : 'EXIT', '#e3ffde', '#086147', true);
+  glow(0, 3.45, -43.51, 6, 3, 0x3afbb3);
   if (ch < 2) {
-    for (let s of [-1, 1]) box(s * 0.9, 1.43, -63.68, 1.77, 2.92, 0.17, 0x588572);
+    for (let s of [-1, 1]) box(s * 0.9, 1.43, -43.68, 1.77, 2.92, 0.17, 0x588572);
   } else {
+    vertical(0, -42.96, 1.02, 1.38, 1, 0x283a38);
+    tv(0, 1.56, -42.96, 1.36, 0, 'cueRTN');
+    sign(0, 0.87, -42.44, 1.27, 0.33, 'RETURN', '#78efc4', '#082323', true);
+    devices.push({ room: 2, type: 'return', hit: new V(0, 1.5, -42.4), radius: 0.73 });
     for (let i = 0; i < 2; i++) {
       let x = (i * 2 - 1) * 1.85;
-      device(2, 'choice', x, 1.55, -62, i);
+      device(2, 'choice', x, 1.55, -42, i);
       sign(
         x,
         2.6,
-        -62.36,
+        -42.36,
         2.74,
         0.56,
         i ? 'BROADCAST' : 'CUT SIGNAL',
@@ -542,7 +588,75 @@ export function buildWorld(ch) {
       );
     }
   }
-  point(0, 3.1, -60, 0x5effcf, 28, 12);
+  point(0, 3.1, -40, 0x5effcf, 28, 12);
+
+  // Wing meshes are batched independently so only the active floor renders.
+  const kit = { box, rod, block, shadow, panel, sign, glow, point, tv, star, map, vertical };
+  for (let i = 0; i < 4; i++) {
+    const id = 4 * ch + i,
+      room = i >> 1;
+    sector = i + 3;
+    function station(type, x, y, z, ry) {
+      const norm = new V(Math.sin(ry), 0, Math.cos(ry));
+      const hit = new V(x, y, z);
+      const marker = new T.Group();
+      marker.position.copy(hit);
+      marker.rotation.y = ry;
+      const pigment = new T.MeshBasicMaterial({
+        color: type === 'manual' ? 0xffcf60 : type === 'terminal' ? 0x57ffe4 : 0xff8537,
+      });
+      for (let n of [-1, 1]) {
+        const edge = new T.Mesh(new T.BoxGeometry(0.29, 0.067, 0.07), pigment);
+        edge.rotation.z = n * 0.56;
+        edge.position.x = n * 0.109;
+        marker.add(edge);
+      }
+      root.add(marker);
+      const device = { type, id, room, norm, hit, marker, radius: type === 'kit' ? 1.22 : 1.05 };
+      devices.push(device);
+    }
+    buildWing(
+      {
+        ...kit,
+        station,
+        trace: (points) => {
+          trails[id] = points;
+        },
+      },
+      id,
+      wings[id],
+    );
+    if (id === 0) {
+      const x = -23.1,
+        z = -0.55;
+      block(x - 0.45, z, 0.9, 2.6, 2.95);
+      box(x - 0.71, 1.47, z, 0.38, 2.94, 2.6, 0x333737);
+      box(x - 0.44, 0.35, z, 0.88, 0.7, 2.6, 0x2a3636);
+      box(x - 0.43, 2.78, z, 0.88, 0.33, 2.6, 0x3a342a);
+      sign(
+        x + 0.024,
+        2.78,
+        z,
+        2.52,
+        0.315,
+        'PULSE  /  TWIN LAUNCHERS',
+        '#fff2c2',
+        '#66341f',
+        true,
+        Math.PI / 2,
+      );
+      for (let side of [-1, 1]) {
+        box(x - 0.42, 1.46, z + 1.24 * side, 0.82, 2.91, 0.12, 0x72674b);
+        box(x - 0.52, 1.65, z + side * 0.58, 0.142, 1.85, 1.02, 0x15191b);
+        box(x - 0.43, 0.69, z + side * 0.58, 0.82, 0.08, 1.06, side > 0 ? '+16dbe9' : '+ff762a');
+        box(x - 0.02, 1.67, z + side * 1.23, 0.03, 1.87, 0.066, side > 0 ? '+16dbe9' : '+ff762a');
+      }
+      sign(x + 0.01, 0.39, z, 1.98, 0.33, 'PROPERTY OF CH 09', '#262a2a', '#ffcf69', true, Math.PI / 2);
+      shadow(x, z, 2.3, 3.8);
+      station('kit', x + 0.1, 1.61, z, Math.PI / 2);
+    }
+  }
+  sector = null;
   const light = new T.PointLight(0xffcf98, 58, 14, 1.65);
   root.add(light);
   const edge = new T.PointLight(0xe84025, 31, 10, 1.65);
@@ -620,7 +734,7 @@ export function buildWorld(ch) {
     });
     map.textures.forEach((t) => t.dispose());
   }
-  function update(t, dt, quiet, step, beam, level) {
+  function update(t, dt, quiet, step, beam, level, px = 0) {
     torch.value = beam ? 1 : 0;
     brightness.value = level;
     const lamp = step < 2 ? lamps[step * 3] : lamps[step === 2 ? 6 : 7];
@@ -632,6 +746,10 @@ export function buildWorld(ch) {
       const visible =
         step >= 2 ? r === 2 || (r === 1 && gates[1].open) : r === step || (r === step + 1 && gates[step].open);
       for (let mesh of staticRooms[r]) mesh.visible = visible;
+    }
+    for (let i = 0; i < 4; i++) {
+      const active = step === i >> 1 && (i % 2 ? px > -8 : px < 8);
+      for (const mesh of staticRooms[i + 3]) mesh.visible = active;
     }
     for (const gate of gates) {
       if (gate.open) {
@@ -674,5 +792,5 @@ export function buildWorld(ch) {
     root.add(shadow);
     root.add(strings);
   }
-  return { root, blocks, devices, gates, turns, strings, update, dispose };
+  return { root, blocks, devices, gates, turns, strings, trails, update, dispose };
 }

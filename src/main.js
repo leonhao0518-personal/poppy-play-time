@@ -1,3 +1,4 @@
+import { field } from './field.js';
 import { icon } from './icons.js';
 import { Sound } from './audio.js';
 import { Game } from './game.js';
@@ -66,12 +67,15 @@ function glitch() {
     });
 }
 const ui = {
+  ...field,
+  tapes: state.tapes,
   mode: 'menu',
   game: null,
   opts,
   s: new Sound(),
   previous: 'menu',
-  save(ch, step) {
+  save(ch, step, progress = null) {
+    state.progress = progress;
     state.checkpoint = [ch, step];
     persist();
   },
@@ -85,7 +89,7 @@ const ui = {
     const game = this.game;
     if (m === 'menu') {
       return (
-        signal('Channel 09') +
+        signal('Channel 09   /   Extended cut') +
         '<h1>DEAD<em>AIR</em></h1>' +
         menu(
           state.checkpoint && ['continue', 'play', 'Continue'],
@@ -99,7 +103,14 @@ const ui = {
     if (m === 'pause')
       return (
         title('Channel 09   /   Hold', 'Paused') +
-        menu(['resume', 'play', 'Resume'], ['retry', 'restart', 'Retry checkpoint'], prefs, controls, exit)
+        menu(
+          ['resume', 'play', 'Resume'],
+          game.step !== 2 && ['map', 'chapters', 'Map & notes'],
+          ['retry', 'restart', 'Retry checkpoint'],
+          prefs,
+          controls,
+          exit,
+        )
       );
     if (m === 'loading') return title('Please stand by', 'Tuning in…');
     if (m === 'chapters')
@@ -150,36 +161,49 @@ const ui = {
         back
       );
     }
+    if (m === 'practiceEnd')
+      return (
+        title('Practice   /   Complete', 'You got away') +
+        '<p>That’s the whole run. In the station, keep holding until you reach the green sign. Your story checkpoint is safe.</p>' +
+        menu(['practice', 'rewind', 'Practice again'], exit)
+      );
     if (m === 'controls') {
       return (
         title('Field manual', 'Controls') +
         (touch
           ? [
-              ['Move / sprint', 'Drag left stick'],
+              ['Walk / sprint', 'Drag left stick'],
               ['Look', 'Swipe scene'],
-              ['Claws', 'L / R'],
-              ['Play nearby tape', 'E'],
+              ['Use / pick up', 'E'],
+              ['Fire launchers', 'L / R'],
+              ['Map & notes', 'M'],
+              ['Escape', 'Hold screen'],
               ['Pause', 'Top right'],
             ]
           : [
-              ['Move  /  sprint', 'W A S D   /   SHIFT'],
-              ['Look', 'MOUSE  /  ARROWS'],
-              ['Left  /  right claw', 'LMB  /  RMB  ·  Q  /  R'],
-              ['Release a cable', 'FIRE AGAIN'],
-              ['Play nearby tape', 'E'],
-              ['Flashlight  /  hint', 'F  /  H'],
-              ['Pause', 'ESC  /  P'],
+              ['Walk forward', 'W / SPACE / MIDDLE CLICK'],
+              ['Move / sprint', 'W A S D  /  SHIFT'],
+              ['Look', 'MOUSE / ARROWS'],
+              ['Use / pick up', 'CLICK / E'],
+              ['Fire / release', 'LMB / RMB  ·  Q / R'],
+              ['Map & notes', 'M'],
+              ['Flashlight / hint', 'F / H'],
+              ['Escape', 'HOLD LEFT CLICK OR W'],
+              ['Pause', 'ESC / P'],
             ]
         )
           .map(([a, b]) => '<div class="ctrl">' + a + '<b>' + b + '</b></div>')
           .join('') +
-        back
+        '<div class="manual-actions">' +
+        (this.previous === 'menu' ? menu(['practice', 'play', 'Practice escape']) : '') +
+        back +
+        '</div>'
       );
     }
     if (m === 'failed')
       return (
         title('Tape interrupted', 'Signal lost') +
-        '<p>Mr. Noon caught you. Sprint through the gaps marked by green arrows. Keep moving.</p>' +
+        '<p>Mr. Noon caught you. Wait until you’re ready. Hold left click, W or the screen all the way to the exit. Steering is automatic.</p>' +
         menu(['retry', 'rewind', 'Try again'], exit)
       );
     if (m === 'finish') {
@@ -215,15 +239,20 @@ const ui = {
       this.game.pause();
       document.exitPointerLock?.();
     }
+    const host = el('consoleHost');
+    host.onclick = null;
+    host.replaceChildren();
+    show('consoleHost', mode === 'field');
     if (mode === 'pause' || mode === 'menu') this.previous = mode;
     this.mode = mode;
     let overlay =
       mode === 'pause' ||
+      mode === 'field' ||
       (this.previous === 'pause' && ['settings', 'controls'].includes(mode)) ||
       mode === 'failed';
     screen.classList.toggle('ingame', mode === 'play' || overlay);
     screen.classList.toggle('sub', mode !== 'menu' && mode !== 'play');
-    show('ui', mode !== 'play');
+    show('ui', mode !== 'play' && mode !== 'field');
     show('hud', mode === 'play');
     show('art', mode !== 'play' && !overlay);
     show('scene', mode === 'play' || overlay);
@@ -239,10 +268,11 @@ const ui = {
       this.game?.ch || 0,
     );
     screen.style.cursor = 'default';
+    if (mode === 'field') return;
     panel.innerHTML = '<div>' + this.paint(mode) + '</div>';
     panel.scrollTop = 0;
   },
-  async begin(ch, step = 0) {
+  async begin(ch, step = 0, saved = null, practice = false) {
     if (this.mode === 'loading') return;
     this.page('loading');
     this.lock();
@@ -252,7 +282,7 @@ const ui = {
     try {
       if (!this.game) this.game = new Game(this);
       this.game.wasSpeaking = false;
-      this.game.start(ch, step);
+      this.game.start(ch, step, saved, practice);
       this.page('play');
       glitch();
     } catch (e) {
@@ -283,11 +313,16 @@ const ui = {
     if (choice === -1) this.save(this.game.ch + 1, 0);
     else {
       delete state.checkpoint;
+      delete state.progress;
       persist();
     }
     this.s.fx('complete');
     glitch();
     this.page('finish');
+  },
+  practiceEnd() {
+    this.s.fx('complete');
+    this.page('practiceEnd');
   },
   lose() {
     glitch();
@@ -298,7 +333,9 @@ const ui = {
     this.s.unlock();
     this.s.fx('click');
     if (name === 'new') return this.begin(0);
-    if (name === 'continue' || name === 'retry') return this.begin(...state.checkpoint);
+    if (name === 'map') return this.showMap();
+    if (name === 'practice' || (name === 'retry' && this.game.practice)) return this.begin(0, 2, null, true);
+    if (name === 'continue' || name === 'retry') return this.begin(...state.checkpoint, state.progress);
     if (name.startsWith('chapter') && name !== 'chapters') return this.begin(Number(name.at(-1)));
     if (name === 'choice') return this.begin(2, 3);
     if (name === 'next') return this.begin(this.game.ch + 1);
@@ -355,6 +392,13 @@ document.addEventListener('input', (e) => {
 window.addEventListener('keydown', (e) => {
   const k = e.code,
     g = ui.game;
+  if (ui.mode === 'field') {
+    if (!e.repeat && (k === 'Escape' || k === 'KeyM')) {
+      e.preventDefault();
+      ui.action('resume');
+    }
+    return;
+  }
   if (ui.mode !== 'play') {
     if (e.repeat) return;
     if (k === 'Escape') {
@@ -377,7 +421,8 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   g.keys.add(k);
   if (k === 'KeyP' || k === 'Escape') ui.action('pause');
-  if (k === 'KeyE') g.playTape();
+  if (k === 'KeyE') g.use();
+  if (k === 'KeyM') ui.action('map');
   if (k === 'KeyF') {
     g.light.visible = !g.light.visible;
     ui.s.fx('click');
@@ -401,6 +446,16 @@ screen.addEventListener('contextmenu', (e) => e.preventDefault());
 const swipes = new Map();
 screen.addEventListener('pointerdown', (e) => {
   if (ui.mode !== 'play' || !(e.target === view || document.pointerLockElement === screen)) return;
+  if (ui.game.flee) {
+    ui.game.runHeld = true;
+    return;
+  }
+  if (e.button === 1) {
+    e.preventDefault();
+    ui.lock();
+    ui.game.walkButton = true;
+    return;
+  }
   if (e.pointerType === 'touch') {
     view.setPointerCapture(e.pointerId);
     swipes.set(e.pointerId, [e.clientX, e.clientY]);
@@ -436,6 +491,10 @@ el('stick').onpointerdown = (e) => {
 el('stick').onpointermove = stickMove;
 for (let ev of ['pointerup', 'pointercancel'])
   document.addEventListener(ev, (e) => {
+    if (ui.game) {
+      ui.game.walkButton = false;
+      ui.game.runHeld = false;
+    }
     swipes.delete(e.pointerId);
     if (stickID === e.pointerId) {
       stickID = null;
@@ -445,7 +504,7 @@ for (let ev of ['pointerup', 'pointercancel'])
   });
 el('lt').onpointerdown = () => ui.game.fire(0);
 el('rt').onpointerdown = () => ui.game.fire(1);
-el('use').onpointerdown = () => ui.game.playTape();
+el('use').onpointerdown = () => ui.game.use();
 el('headphones').innerHTML = icon('phones') + 'HEADPHONES RECOMMENDED';
 el('date').innerHTML = 'SP ' + icon('tape') + ' OCT 31 1989';
 el('pause').innerHTML = icon('pause');

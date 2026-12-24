@@ -405,3 +405,19 @@ export function createRig(camera) {
   update(0);
   return {root,update,getRest};
 }
+
+// Reuse the real barrel and finger meshes for the equipment rack.
+export function createDisplayRig(rig) {
+  const group=new THREE.Group();
+  const [left,lh,,right,rh]=rig.root.children;
+  for(const [i,parts] of [[-1,[left,lh]],[1,[right,rh]]]){
+    for(const part of parts){
+      const obj=part.clone();
+      obj.position.set(i*.57,.33,.03);
+      obj.rotation.set(Math.PI/2,0,i*.08);
+      obj.scale.set(i*2.66,2.66,2.66);
+      group.add(obj);
+    }
+  }
+  return group;
+}

@@ -320,6 +320,7 @@ export function decorate(kit, chapter, room) {
   const index = chapter * 2 + room;
   rigging(kit, z, chapter);
   layouts[index].forEach((draw, i) => {
+    if (i % 4 === 1 || i % 4 === 2) return; // Keep the wing entrances clear.
     const side = i < 4 ? -1 : 1;
     const center = z + (i % 4 - 1.5) * 3.78;
     draw(stand(kit, 7.846 * side, center, -side * PI / 2, chapter));

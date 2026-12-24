@@ -1,8 +1,9 @@
 import * as T from 'three';
-import { createRig } from './rig.js';
+import { createRig, createDisplayRig } from './rig.js';
 import { createPuppet } from './puppet.js';
-import { buildWorld } from './world.js';
-import { chapters, num } from './script.js';
+import { buildWorld, tunnel } from './world.js';
+import { Haunt } from './haunt.js';
+import { chapters, num, wings, feeds, tapeTags } from './script.js';
 
 const V = T.Vector3,
   clamp = T.MathUtils.clamp,
@@ -32,6 +33,11 @@ export class Game {
     this.rest.id = 'tools';
     el('scene').after(this.rest);
     this.rest.hidden = true;
+    this.carrier = createDisplayRig(this.rig);
+    this.carrier.position.set(-23.27, 1.55, -0.55);
+    this.carrier.rotation.y = Math.PI / 2;
+    this.scene.add(this.carrier);
+    this.haunt = new Haunt(this);
     this.enemy = createPuppet();
     this.scene.add(this.enemy.root);
     this.ambient = new T.HemisphereLight(0xc6e3ff, 0x9d7b59, 0.72);
@@ -80,7 +86,8 @@ export class Game {
       false,
     );
   }
-  start(ch, step = 0) {
+  start(ch, step = 0, saved = null, practice = false) {
+    this.practice = practice;
     if (this.ch !== ch) {
       if (this.world) {
         this.scene.remove(this.world.root);
@@ -98,75 +105,134 @@ export class Game {
     this.voice.pause();
     this.voice.currentTime = 0;
     this.voice.volume = this.opts.mute ? 0 : this.opts.volume;
-    this.t = 0;
-    this.lastStep = 0;
-    this.walk = 0;
-    this.pace = 0;
+    this.t = this.lastStep = this.walk = this.pace = this.caught = this.danger = 0;
     this.step = step;
     this.a = [initialArm(), initialArm()];
     this.resetInput();
     this.light.visible = true;
-    this.rig.root.visible = true;
     this.cam.rotation.set(0, 0, 0, 'YXZ');
-    this.cam.position.set(0, 1.66, [6.2, -9.4, -24.75, -59.45][step]);
+    this.cam.position.set(0, 1.66, [6.2, -9.4, tunnel.start, tunnel.end][step]);
     this.ending = undefined;
-    this.caught = 0;
     this.flee = false;
-    this.spook = 0;
-    this.danger = 0;
-    this.chain = 0;
     this.trail = [];
+    this.rise = -10;
+    this.lastZone = null;
+    this.progress = saved || this.blankProgress();
+    if (saved?.spot && step < 2) {
+      const [x, z, yaw, pitch] = saved.spot;
+      this.cam.position.set(x, 1.66, z);
+      this.cam.rotation.set(pitch, yaw, 0, 'YXZ');
+    }
     for (let [i, g] of this.world.gates.entries()) {
-      g.open = step === 2 && i === 1;
+      g.open = (step === 2 && i === 1) || (step === i && !!this.progress.open);
       g.shutter.position.y = g.open ? 3.85 : 0;
       g.led.material.color.set(g.open ? 0x62fac6 : 0xff3d2c);
       g.collider.height = g.open ? 0 : 3.7;
     }
     for (let d of this.world.devices) {
-      d.done = d.room < step && d.type !== 'choice';
+      d.done = (d.room < step && d.room < 2) || (d.room === step && d.ring && this.progress.open);
       d.lit = 0;
+      if (d.type === 'link' && d.room === step && this.progress.links > 0 && d.pair === (d.index === 0 ? 1 : 0))
+        d.done = true;
     }
     this.enemy.root.visible = false;
     this.enemy.root.rotation.set(0, 0, 0);
+    this.haunt.reset();
     this.targetEl.textContent = '';
     this.say('', 0);
     this.hint('', 0);
-    if (step === 0) this.say(this.data.intro, 6.3);
+    this.hintLevel = 0;
+    if (step === 0 && !saved) this.say(this.data.intro, 6.3);
     if (step === 2) this.chase();
     this.setGoal();
-    this.ui.save(ch, step);
+    this.save();
     this.update(0.001);
   }
+  blankProgress() {
+    return { gear: this.ch > 0 || this.step > 0, desk: [{}, {}], open: false, links: 0, sequence: [] };
+  }
+  save() {
+    if (this.practice) return;
+    const p = this.cam.position;
+    this.progress.spot = [p.x, p.z, this.cam.rotation.y, this.cam.rotation.x];
+    this.ui.save(this.ch, this.step, this.progress);
+  }
+  get zone() {
+    if (this.step > 1) return -1;
+    return Math.abs(this.cam.position.x) > 9 ? Number(this.cam.position.x > 0) : -1;
+  }
+  get ready() {
+    return this.progress.desk.every((k) => k.solved);
+  }
+  get feed() {
+    return feeds[this.ch * 2 + this.step];
+  }
+  get offset() {
+    return 4 * this.ch + 2 * this.step;
+  }
+  get central() {
+    return this.world.devices.filter((k) => k.room === this.step && k.ring);
+  }
+  get equipment() {
+    return this.progress.gear;
+  }
   setGoal() {
-    const room = this.step,
-      info = this.data,
-      kind = info.types[room],
-      gate = this.world.gates[room];
-    const devices = this.world.devices.filter((d) => d.room === room && d.type === kind);
-    let count = devices.filter((d) => d.done).length,
-      total = devices.length;
-    let name = info.rooms[room],
-      goal = '';
-    if (room === 2) {
-      name = 'Service tunnel';
-      goal = 'Run! Follow the green arrows.';
-    } else if (room === 3) {
+    const { step, data, zone, progress } = this;
+    const kind = data.types[step];
+    let name = data.rooms[step],
+      goal = '',
+      count = 0,
+      total = 0;
+    this.lastZone = zone;
+    this.defaultTip = touch
+      ? 'Swipe to look   •   E to interact   •   Map for clues'
+      : 'W  Walk   •   Mouse  Look   •   E  Use   •   M  Map   •   H  Hint';
+    if (step === 2) {
+      name = this.practice ? 'Practice  /  Escape' : 'Service tunnel';
+      goal = this.running ? 'Keep holding to escape!' : 'Hold to run when you’re ready.';
+      this.defaultTip = touch
+        ? 'HOLD THE SCREEN   /   Auto-steering'
+        : 'HOLD LEFT CLICK OR W   /   Auto-steering';
+    } else if (step === 3) {
       name = 'Master feed';
-      goal = 'Choose a switch with either claw.';
-    } else if (gate.open) {
-      goal = room === 0 ? 'Go through the open shutter.' : 'Enter the service tunnel. Be ready to run.';
-      count = total;
-    } else if (kind === 'link') {
-      goal =
-        devices.length > 2
-          ? 'Connect both L / R pairs. Match A with A, B with B.'
-          : 'Connect the L and R sockets with matching claws.';
-    } else if (kind === 'reel') {
-      goal = 'Pull the gold reels with either claw.  ' + count + ' / ' + total;
-    } else if (kind === 'tone') {
-      count = this.chain;
-      total = info.codes.length;
-      goal = 'Play the chimes in the order on the TV.';
+      goal = 'Choose a switch or investigate the return monitor.';
+      this.defaultTip = touch
+        ? 'Aim and tap L or R to choose  •  E for the monitor'
+        : 'Aim and fire at a switch  •  E for the monitor';
+    } else {
+      if (zone >= 0) name = wings[this.offset + zone];
+      const current = progress.desk[zone];
+      total = 4;
+      count = progress.desk.reduce((n, d) => n + Number(!!d.read) + Number(!!d.solved), 0);
+      if (progress.open) {
+        total = count = 1;
+        goal = step === 0 ? 'Go through the open studio shutter.' : 'Enter the tunnel. Hold one button to run.';
+      } else if (!this.equipment) {
+        goal =
+          zone === 0
+            ? 'Find the twin launchers in the Tool Crib.'
+            : 'Find the launchers in the west Prop Workshop.';
+      } else if (this.ready) {
+        if (zone >= 0) goal = 'Return to ' + data.rooms[step] + ' and use both clues.';
+        else {
+          total = this.feed.code?.length || this.central.length / 2;
+          count = this.feed.code ? progress.sequence.length : progress.links;
+          goal =
+            kind === 'link'
+              ? 'Wire the studio sockets using both field notes.'
+              : kind === 'reel'
+                ? 'Pull the reels in the order hidden in your notes.'
+                : 'Decode your field notes and play the chimes.';
+          this.defaultTip = touch
+            ? 'L / R   Fire     •     Map   Notes'
+            : 'LMB / RMB  Fire   •   M  Read clues   •   H  Hint';
+        }
+      } else if (zone >= 0 && !current.solved) {
+        goal = current.read ? 'Find the green terminal and repair it.' : 'Find and read the yellow manual.';
+      } else if (count >= 2 && progress.desk.some((a) => a.solved)) {
+        const next = progress.desk[0].solved ? 1 : 0;
+        goal = 'Restore ' + wings[this.offset + next] + ' in the ' + (next ? 'east' : 'west') + ' wing.';
+      } else goal = 'Restore both wings. Find each manual and terminal.';
     }
     el('room').textContent = 'CH. ' + num(this.ch + 1) + '   /   ' + name;
     el('goal').textContent = goal;
@@ -174,20 +240,10 @@ export class Game {
       { length: total },
       (_, i) => '<i class="' + (i < count ? 'on' : '') + '"></i>',
     ).join('');
-    this.defaultTip = touch
-      ? 'Swipe to look   •   L / R to fire   •   E for tapes'
-      : room === 3
-        ? 'AIM AT A SWITCH   •   CLICK TO CHOOSE'
-        : room === 2
-          ? 'SHIFT  Sprint     A / D  Dodge'
-          : kind === 'tone'
-            ? 'EITHER CLAW    /    H  Show sequence'
-            : room === 1 && kind === 'reel'
-              ? 'LMB / RMB  Pull reel     F  Light     H  Hint'
-              : 'WASD  Move     LMB / RMB  Fire     E  Tape     H  Hint';
-    if (gate?.open)
-      this.defaultTip =
-        room === 1 ? 'SHIFT  Sprint   •   Follow the green arrows' : 'WASD  Move   •   SHIFT  Sprint';
+    el('mapButton').hidden = step === 2;
+    el('runBar').hidden = step !== 2;
+    el('touch').hidden = step === 2;
+    el('lt').hidden = el('rt').hidden = !this.equipment;
   }
   hint(text, secs = 3) {
     this.helpEl.textContent = text;
@@ -198,16 +254,82 @@ export class Game {
     this.sayUntil = this.t + secs;
   }
   clue() {
-    const kind = this.data.types[this.step];
-    if (this.step >= 2 || this.world.gates[this.step].open) return this.hint(this.defaultTip);
-    this.hint(
-      {
-        reel: 'Look for glowing gold wheels beside the TV stacks.',
-        tone: 'PLAYBACK   /   ' + this.data.codes.join('   •   '),
-        link: 'Fire left at cyan L, then right at orange R. Use matching letters.',
-      }[kind],
-      6,
+    if (this.step >= 2 || this.progress.open) return this.hint(this.defaultTip);
+    if (!this.equipment)
+      return this.say(
+        'Follow the west doorway into the workshop. The twin launchers are on a rack under the TOOL CRIB sign, past the manual.',
+        6,
+      );
+    if (!this.ready) return this.ui.showMap();
+    const card = this.feed;
+    const answer = card.solution || card.code.join('   •   ');
+    this.say(this.hintLevel++ === 0 ? card.hint + '  Press H again for the solution.' : answer, 8);
+  }
+  use() {
+    if (this.caught || this.flee) return;
+    const { d } = this.aim();
+    if (d?.marker || d?.type === 'return') return this.open(d);
+    if (d?.type === 'tape') return this.playTape();
+    const p = this.cam.position;
+    const nearby = this.world.devices.find(
+      (k) =>
+        k.room === this.step &&
+        k.marker &&
+        p.distanceTo(k.hit) < 2.25 &&
+        k.norm.dot(p.clone().sub(k.hit)) > 0 &&
+        !(k.type === 'kit' && this.equipment),
     );
+    if (nearby) return this.open(nearby);
+    if (this.step === 0 && Math.abs(p.x) < 9) this.playTape();
+    else this.hint('Look directly at a manual or terminal and move closer.');
+  }
+  open(d) {
+    const { type, id } = d;
+    if (type === 'return') return this.ui.returnSignal();
+    if (this.cam.position.distanceTo(d.hit) > 4.6) return this.hint('Move closer to interact.');
+    if (type === 'kit') {
+      if (this.equipment) return;
+      this.progress.gear = true;
+      this.s.fx('catch');
+      this.s.fx('unlock');
+      this.setGoal();
+      this.save();
+      this.say(
+        touch
+          ? 'Twin launchers equipped. Tap L for cyan or R for orange.'
+          : 'Twin launchers equipped. Left click fires cyan. Right click fires orange.',
+        5,
+      );
+      this.hint('Equipment saved', 3);
+      return;
+    }
+    const desk = this.progress.desk[id % 2];
+    if (type === 'manual') {
+      if (!desk.read) {
+        this.haunt.cue('read', id);
+        desk.read = true;
+        this.save();
+        this.setGoal();
+      }
+      this.s.fx('tape');
+      this.ui.showManual(id);
+      return;
+    }
+    if (!this.equipment) return this.clue();
+    if (!desk.read)
+      return this.say('The service instructions are missing. Find the yellow manual in this wing first.', 5);
+    if (desk.solved) return this.ui.showMap();
+    this.ui.terminal(id, desk);
+  }
+  solved(id) {
+    const desk = this.progress.desk[id % 2];
+    desk.solved = true;
+    delete desk.draft;
+    this.s.fx('unlock');
+    this.haunt.cue('solved', id);
+    this.setGoal();
+    this.save();
+    this.ui.showSlip(id);
   }
   playTape() {
     if (this.step > 1 || this.caught) return;
@@ -219,6 +341,7 @@ export class Game {
     this.s.fx('tape');
     this.say('JUNE   /   ' + this.data.tape, [7.8, 8.6, 9.15][this.ch]);
     this.ui.tape(this.ch);
+    this.hint('Tape label    /    ' + tapeTags[this.ch].word + '   ' + tapeTags[this.ch].dial, 7);
   }
   pause() {
     this.resetInput();
@@ -231,11 +354,13 @@ export class Game {
   }
   resetInput() {
     this.keys.clear();
+    this.runHeld = false;
+    this.walkButton = false;
     this.stick = [0, 0];
     el('stick').firstElementChild.style.transform = 'none';
   }
   look(x, y) {
-    if (this.caught) return;
+    if (this.caught || this.flee) return;
     let k = 0.0022 * this.opts.speed;
     this.cam.rotation.y -= x * k;
     this.cam.rotation.x = clamp(this.cam.rotation.x - y * k, -1.24, 1.18);
@@ -258,11 +383,19 @@ export class Game {
     if (v.y < -0.001) distance = Math.min(distance, -p.y / v.y);
     if (v.y > 0.001) distance = Math.min(distance, (5.7 - p.y) / v.y);
     for (const d of this.world.devices) {
-      if (d.room !== Math.min(1, this.step) && !(d.room === 2 && this.step === 3)) continue;
-      if (this.step === 2 || d.done || d.hit.z - 0.06 > p.z) continue;
+      if (this.step === 2 || d.room !== (this.step === 3 ? 2 : this.step) || d.done) continue;
+      if (d.norm) {
+        if (d.type === 'kit' && this.equipment) continue;
+        if (d.norm.dot(p.clone().sub(d.hit)) <= -0.02 || v.dot(d.norm) > -0.06) continue;
+      } else if (d.hit.z - 0.06 > p.z) continue;
       let r = ray.distanceToPoint(d.hit),
         dist = p.distanceTo(d.hit);
-      if (r < d.radius + (touch ? 0.18 : 0.01) && r < score && dist < distance + 0.6 && dist < 13) {
+      if (
+        r < d.radius + (touch ? 0.18 : 0.01) &&
+        r < score &&
+        dist < distance + (d.marker ? 0.18 : 0.6) &&
+        dist < (d.marker ? 8.4 : 13)
+      ) {
         score = r;
         choice = d;
       }
@@ -271,6 +404,13 @@ export class Game {
   }
   fire(i) {
     if (this.caught || this.flee || this.ending !== undefined) return;
+    const { d, hit } = this.aim();
+    if (d?.marker || d?.type === 'return') return this.open(d);
+    if (d?.type === 'tape') return this.playTape();
+    if (!this.equipment) {
+      this.hint('Find the launchers in the Prop Workshop to the west.', 3);
+      return;
+    }
     let a = this.a[i];
     if (a.mode === 'hold') {
       this.retract(i);
@@ -278,11 +418,6 @@ export class Game {
       return;
     }
     if (a.mode !== 'idle') return;
-    const { d, hit } = this.aim();
-    if (d?.type === 'tape') {
-      this.playTape();
-      return;
-    }
     a.mode = 'out';
     a.device = d;
     a.point.copy(hit);
@@ -316,59 +451,68 @@ export class Game {
       return;
     }
     if (this.world.gates[d.room]?.open) return;
+    if (!this.ready) {
+      this.s.fx('wrong');
+      this.hint('No power. Restore both wing terminals first.', 4);
+      return;
+    }
     if (type === 'link') {
       if (index !== i) {
         this.s.fx('wrong');
         this.hint('Use the ' + handName[index] + ' claw for this socket.');
         return;
       }
-      if (other.mode === 'hold' && other.device.pair !== d.pair) {
+      if (this.ch === 1 && d.pair !== (index === 0 ? 1 - this.progress.links : this.progress.links)) {
         this.s.fx('wrong');
-        this.hint('These sockets belong to different pairs.');
+        this.haunt.cue('wrong', -1);
+        this.hint('Wrong circuit. Check the relay slips in your map.');
         return;
       }
       this.s.fx('catch');
       a.mode = 'hold';
       if (other.mode !== 'hold') {
-        this.hint('Cable locked. Now fire the ' + handName[1 - i] + ' claw at the matching socket.', 5);
+        this.hint('Cable locked. Fire the ' + handName[1 - i] + ' claw.', 5);
         return;
       }
       for (let j = 0; j < 2; j++) {
         this.a[j].device.done = true;
         this.retract(j);
       }
+      this.progress.links++;
       this.s.fx('link');
       this.hint('Circuit connected.', 1.8);
-    }
-    if (type === 'tone') {
-      this.s.fx('chime', index);
-      if (index + 1 !== this.data.codes[this.chain]) {
-        this.chain = 0;
+      if (!this.central.every((k) => k.done)) {
+        this.save();
+        this.setGoal();
+        return;
+      }
+    } else {
+      const seq = this.progress.sequence;
+      if (type === 'tone') this.s.fx('chime', index);
+      else this.s.fx('catch');
+      if (index + 1 !== this.feed.code[seq.length]) {
+        seq.length = 0;
         this.s.fx('wrong');
-        this.spook = this.t + 0.76;
-        this.hint('Sequence reset   /   ' + this.data.codes.join('   •   '), 4.3);
+        this.haunt.cue('wrong', -1);
+        this.hint('Wrong order. Sequence reset. Consult the two slips on your map.', 4.4);
       } else {
-        this.chain++;
-        this.hint('CHIME   ' + this.data.codes.slice(0, this.chain).join('  •  '), 1.9);
+        seq.push(index + 1);
+        this.hint('PLAYBACK   /   ' + seq.join('  •  '), 3.5);
       }
-      if (this.chain === this.data.codes.length)
-        for (let dev of this.world.devices) if (dev.type === 'tone') dev.done = true;
-    }
-    if (type === 'reel') {
-      d.done = true;
-      this.s.fx('catch');
-      this.hint('Reel engaged.', 1.3);
-    }
-    if (this.world.devices.filter((k) => k.room === d.room && k.type === type).every((k) => k.done)) {
-      this.world.gates[d.room].open = true;
-      this.s.fx('unlock');
-      this.hint(d.room ? 'Service tunnel unlocked. Run when the lights turn red.' : 'Shutter unlocked.', 3);
-      if (d.room === 0) {
-        this.rise = this.t;
-        this.s.fx('static');
+      if (seq.length !== this.feed.code.length) {
+        this.setGoal();
+        this.save();
+        return;
       }
     }
+    for (let k of this.central) k.done = true;
+    this.progress.open = this.world.gates[d.room].open = true;
+    this.s.fx('unlock');
+    this.s.fx('static');
+    this.rise = this.t;
+    this.hint('Shutter unlocked. Checkpoint saved.', 3);
     this.setGoal();
+    this.save();
   }
   hands(dt) {
     const targets = this.a.map((a, i) => {
@@ -393,13 +537,14 @@ export class Game {
     this.rig.update(this.t, this.opts.quiet ? 0 : this.pace, targets);
   }
   move(dt) {
+    if (this.flee) return this.run(dt);
     const p = this.cam.position,
       k = (key) => Number(this.keys.has(key));
     const angle = (k('ArrowLeft') - k('ArrowRight')) * dt * 1.9;
     this.cam.rotation.y += angle;
     this.cam.rotation.x = clamp(this.cam.rotation.x + dt * (k('ArrowUp') - k('ArrowDown')) * 1.38, -1.24, 1.18);
     let a = k('KeyD') - k('KeyA') + this.stick[0],
-      b = k('KeyW') - k('KeyS') + this.stick[1],
+      b = Math.max(k('KeyW'), k('Space'), Number(this.walkButton)) - k('KeyS') + this.stick[1],
       length = Math.hypot(a, b);
     const sprint = k('ShiftLeft') || k('ShiftRight') || Math.hypot(...this.stick) > 0.84;
     let target = Math.min(1, length) * (sprint ? 1.66 : 1);
@@ -428,22 +573,12 @@ export class Game {
         this.lastStep = this.walk;
       }
     }
-    if (this.step > 0) p.z = Math.min(p.z, [-1, -8.6, -24.6, -59.05][this.step]);
+    if (this.step > 0) p.z = Math.min(p.z, [-1, -8.6, -24.6, tunnel.end + 1.15][this.step]);
     p.y =
       1.66 +
       (this.opts.quiet ? 0 : Math.sin(this.walk * 2) * 0.029 * this.pace + Math.sin(this.t * 1.93) * 0.008);
     if (this.step === 0 && p.z < -8.7) this.advance(1);
     if (this.step === 1 && p.z < -24.7) this.advance(2);
-    if (this.step === 2 && p.z < (this.ch === 2 ? -59.18 : -60.4)) {
-      this.flee = false;
-      this.danger = 0;
-      this.enemy.root.visible = false;
-      if (this.ch === 2) this.advance(3);
-      else {
-        this.ending = -1;
-        this.ui.finish(-1);
-      }
-    }
   }
   closeGate(i) {
     const gate = this.world.gates[i];
@@ -455,9 +590,10 @@ export class Game {
   }
   advance(step) {
     this.step = step;
-    this.chain = 0;
+    this.progress = this.blankProgress();
+    this.hintLevel = 0;
     this.setGoal();
-    this.ui.save(this.ch, step);
+    this.save();
     if (step === 1) {
       this.closeGate(0);
       this.hint('Checkpoint saved', 2);
@@ -467,44 +603,125 @@ export class Game {
       this.s.mode('play', this.ch);
       this.s.fx('slam');
       this.say('JUNE   /   Please, Rae. You know what to do.', 4);
+      this.hint(this.defaultTip, 1);
     }
   }
   chase() {
+    this.haunt.clear();
     this.flee = true;
-    this.s.mode('chase', this.ch);
-    this.s.fx('scare');
-    this.hint(
-      touch ? 'Push the stick all the way to run!' : 'RUN   /   Hold SHIFT and follow the green arrows!',
-      4,
+    this.running = false;
+    this.runHeld = false;
+    this.releaseTime = 0;
+    // A walking key carried through the doorway may be released while
+    // reading the prompt. Give it a moment before it starts the pursuit.
+    this.walkingIn = this.keys.has('KeyW') || this.keys.has('Space') || this.stick[1] > 0.1;
+    this.entryTime = this.t;
+    this.cam.position.set(0, 1.66, tunnel.start);
+    this.cam.rotation.set(0, 0, 0);
+    this.setGoal();
+    this.hint(this.defaultTip, 0.1);
+    this.say(
+      this.practice
+        ? 'Practice is safe. Hold one button to run, release it to stop.'
+        : 'The door is closing behind you. Hold one button to run.',
+      3.5,
     );
-    const root = this.enemy.root;
-    root.visible = true;
-    root.position.set(0, 0, -16.5);
-    root.rotation.y = Math.PI;
-    this.trail = [new V(0, 0, -22), new V(this.cam.position.x, 0, -24.7)];
-    this.delay = this.t + 0.85;
+    this.enemy.root.position.set(0, 0, -19.2);
+    this.enemy.root.rotation.set(0, Math.PI, 0);
+    this.enemy.root.visible = !this.practice;
+    this.trail = [new V(0, 0, -22), new V(0, 0, tunnel.start)];
+    this.s.mode('chase', this.ch);
+    if (!this.practice) this.s.fx('scare');
+  }
+  run(dt) {
+    const held =
+      this.runHeld ||
+      this.keys.has('KeyW') ||
+      this.keys.has('Space') ||
+      this.keys.has('ArrowUp') ||
+      this.stick[1] > 0.1;
+    const p = this.cam.position;
+    if (this.walkingIn) {
+      if (!held || this.runHeld || this.t - this.entryTime >= 0.45) this.walkingIn = false;
+      else return;
+    }
+    if (held && !this.running) {
+      this.running = true;
+      this.delay = this.t + 0.6;
+      this.setGoal();
+      this.say('', 0);
+    }
+    if (held) {
+      this.releaseTime = 0;
+      p.z = Math.max(tunnel.end, p.z - tunnel.speed * dt);
+      // Smoothly steer into the wide side of the gap, and back to centre.
+      const turn = this.world.turns[0];
+      const u = T.MathUtils.smoothstep(Math.abs(p.z - turn.z), 1.55, 7.6);
+      p.x = -turn.s * 2.35 * (1 - u);
+      this.walk += dt * 13.4;
+      if (this.walk - this.lastStep > Math.PI) {
+        this.s.fx('step', 1.6);
+        this.lastStep = this.walk;
+      }
+    } else if (this.running) {
+      this.releaseTime += dt;
+      el('goal').textContent = 'Hold again to keep running!';
+    }
+    if (held) el('goal').textContent = 'Keep holding to escape!';
+    this.pace = T.MathUtils.damp(this.pace, held ? 1.55 : 0, 12, dt);
+    p.y = 1.66 + (this.opts.quiet ? 0 : Math.sin(this.walk * 2) * 0.028 * this.pace);
+    el('runBar').firstElementChild.style.width =
+      (100 * (tunnel.start - p.z)) / (tunnel.start - tunnel.end) + '%';
+    if (p.z <= tunnel.end) {
+      this.enemy.root.visible = this.flee = this.runHeld = false;
+      this.danger = 0;
+      if (this.practice) {
+        this.ending = -1;
+        this.ui.practiceEnd();
+        return;
+      }
+      if (this.ch === 2) {
+        this.advance(3);
+        this.resetInput();
+      } else {
+        this.ending = -1;
+        this.ui.finish(-1);
+      }
+    }
   }
   monster(dt) {
     const m = this.enemy.root,
       p = this.cam.position;
+    this.danger = 0;
+    const effect = this.haunt.tick(dt);
+    this.exposure = effect.light;
+    this.world.strings.visible = false;
     if (!this.flee) {
-      if (this.step === 0 && this.ch === 0) {
-        let rise = this.world.gates[0].open ? (this.t - this.rise) * 5 : 0;
+      if (effect.puppet) return;
+      m.visible = false;
+      if (this.step === 0 && this.ch === 0 && this.zone < 0) {
+        const rise = this.progress.open ? (this.t - this.rise) * 5 : 0;
         m.visible = rise < 5.8;
         m.position.set(0, 0.33 + rise, -5.65);
-        m.rotation.y = Math.atan2(p.x, p.z + 5.65) * 0.38;
-      } else if (this.t < this.spook) {
-        m.visible = true;
-        m.position.set(0, 0, this.step ? -20.7 : -4.7);
-        m.rotation.y = 0;
-      } else m.visible = false;
-      this.enemy.update(this.t, 0, 0.14 * Math.sin(this.t * 0.9));
+        m.rotation.set(0, Math.atan2(p.x, p.z + 5.65) * 0.38, 0);
+        this.world.strings.visible = m.visible;
+        this.world.strings.position.y = m.position.y;
+        if (m.visible) this.enemy.update(this.t, 0, 0.14 * Math.sin(this.t * 0.9));
+      }
+      return;
+    }
+    if (this.practice) return;
+    if (!this.running) {
+      this.enemy.update(this.t, 0, 0);
       return;
     }
     const trail = this.trail;
     const toPlayer = new V(p.x, 0, p.z);
     if (!trail.length || trail.at(-1).distanceTo(toPlayer) > 0.18) trail.push(toPlayer);
-    let left = this.t < this.delay ? 0 : dt * [4.38, 4.9, 5.32][this.ch];
+    let left =
+      this.t < this.delay || (this.releaseTime > 0 && this.releaseTime < 0.9)
+        ? 0
+        : dt * [4.4, 4.8, 5.15][this.ch];
     while (left > 0 && trail.length) {
       const v = trail[0].clone().sub(m.position),
         len = v.length();
@@ -534,8 +751,6 @@ export class Game {
   }
   update(dt) {
     this.t += dt;
-    this.ambient.intensity = 0.71 * this.opts.light;
-    this.light.intensity = 24 * this.opts.light;
     if (this.caught) {
       const m = this.enemy.root;
       m.rotation.y = 0;
@@ -549,35 +764,60 @@ export class Game {
       const steps = Math.ceil(dt / 0.04);
       for (let k = 0; k < steps && this.ending === undefined; k++) this.move(dt / steps);
       if (this.ending !== undefined) return;
+      if (this.zone !== this.lastZone) this.setGoal();
       this.monster(dt);
       this.hands(dt);
       if (this.ending !== undefined) return;
       const d = this.aim().d;
       this.ret.classList.toggle('hot', !!d);
-      this.targetEl.textContent = !d
-        ? ''
-        : d.type === 'tape'
-          ? 'E   /   PLAY TAPE'
-          : d.type === 'link'
-            ? handName[d.index] + '   /   LINK ' + (d.pair ? 'B' : 'A')
-            : d.type === 'tone'
-              ? 'PLAY   ' + (d.index + 1)
-              : d.type === 'choice'
-                ? d.index
-                  ? 'BROADCAST'
-                  : 'CUT SIGNAL'
-                : 'PULL REEL';
+      let label = '';
+      if (d) {
+        const action = touch ? 'TAP E' : 'CLICK / E';
+        if (d.marker)
+          label =
+            (d.hit.distanceTo(this.cam.position) > 4.6 ? 'MOVE CLOSER' : action) +
+            '   ·   ' +
+            { terminal: 'TERMINAL', manual: 'READ MANUAL', kit: 'EQUIP LAUNCHERS' }[d.type];
+        else if (d.type === 'tape') label = action + '   ·   PLAY TAPE';
+        else if (d.type === 'return') label = action + '   ·   RETURN';
+        else if (this.step < 2 && !this.ready) label = 'OFFLINE   /   RESTORE BOTH WINGS';
+        else if (d.type === 'link') label = handName[d.index] + '   /   LINK ' + (d.pair ? 'B' : 'A');
+        else if (d.type === 'choice') label = d.index ? 'BROADCAST' : 'CUT SIGNAL';
+        else label = (d.type === 'tone' ? 'CHIME   ' : 'REEL   ') + (d.index + 1);
+      }
+      if (this.targetEl.textContent !== label) this.targetEl.textContent = label;
     }
-    this.world.update(this.t, dt, this.opts.quiet, this.step, this.light.visible, this.opts.light);
-    this.world.strings.visible = this.ch === 0 && this.step === 0 && this.enemy.root.visible;
-    this.world.strings.position.y = this.enemy.root.position.y;
+    this.ambient.intensity = 0.71 * this.opts.light * this.exposure;
+    this.light.intensity = 24 * this.opts.light * (0.28 + 0.72 * this.exposure);
+    this.scene.fog.density = 0.05 + (1 - this.exposure) * 0.046;
+    this.world.update(
+      this.t,
+      dt,
+      this.opts.quiet,
+      this.step,
+      this.light.visible,
+      this.opts.light * this.exposure,
+      this.cam.position.x,
+    );
+    this.carrier.visible = !this.equipment && this.cam.position.x < -8.5;
+    for (let d of this.world.devices)
+      if (d.marker) {
+        const entry = this.progress.desk[d.id % 2];
+        d.marker.visible =
+          d.room === this.step &&
+          !(d.type === 'kit' ? this.equipment : d.type === 'manual' ? entry.read : entry.solved);
+        d.marker.position.y = 3.55 + (this.opts.quiet ? 0 : 0.082 * Math.sin(this.t * 3));
+      }
+    if (this.progress.open || this.step >= 2 || this.zone < 0 || !this.ready) el('route').textContent = '';
+    else el('route').textContent = 'RETURN TO STUDIO';
     if (this.t > this.sayUntil && this.sayEl.textContent) this.sayEl.textContent = '';
     if (this.t > this.tipUntil && this.helpEl.textContent !== this.defaultTip)
       this.helpEl.textContent = this.defaultTip;
     el('alarm').style.opacity = this.caught ? 0.73 : this.danger * 0.55;
+    this.rig.root.visible = this.equipment && !this.caught;
     if (this.software) {
-      this.rest.hidden = !!this.caught || this.a.some((a) => a.mode !== 'idle');
-      this.rig.root.visible = this.rest.hidden && !this.caught;
+      this.rest.hidden = !this.equipment || !!this.caught || this.a.some((a) => a.mode !== 'idle');
+      this.rig.root.visible = this.equipment && this.rest.hidden && !this.caught;
       if (!this.rest.hidden) {
         let dx = Math.sin(this.walk) * 0.6 * this.pace,
           dy = Math.cos(this.walk * 2) * 0.45 * this.pace + 0.34 * Math.sin(this.t * 1.4);

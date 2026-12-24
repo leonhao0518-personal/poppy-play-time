@@ -6,6 +6,8 @@ for (const file of [
   'index.html',
   'art/noon.webp',
   'src/style.css',
+  'src/console.css',
+  'src/field.css',
   'art/tape0.mp3',
   'art/tape1.mp3',
   'art/tape2.mp3',
