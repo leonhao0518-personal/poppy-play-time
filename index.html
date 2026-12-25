@@ -6,6 +6,9 @@
       name="viewport"
       content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
     />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Dead Air" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>DEAD AIR • Channel 09</title>
     <meta name="theme-color" content="#080a09" />
     <link
@@ -17,6 +20,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="field.css" />
     <link rel="stylesheet" href="console.css" />
+    <link rel="stylesheet" href="touch.css" />
     <script defer src="game.js"></script>
   </head>
   <body>
@@ -39,8 +43,19 @@
         <div id="subtitle"></div>
         <div id="help"></div>
         <div id="touch">
-          <div id="stick"><b></b></div>
-          <button id="lt">L</button><button id="rt">R</button><button id="use">E</button>
+          <div id="stick" role="group" aria-label="Drag to move">
+            <b></b>
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <path
+                d="M45 12 50 7 55 12 M45 17 50 12 55 17 M45 88 50 93 55 88 M12 45 7 50 12 55 M88 45 93 50 88 55"
+              />
+              <path opacity=".6" d="m19 19 4 4m58-4-4 4M19 81l4-4m58 4-4-4" />
+            </svg>
+          </div>
+          <button id="hintButton" aria-label="Hint"></button>
+          <button id="lightButton" aria-label="Flashlight" aria-pressed="true"></button>
+          <button id="turnButton" aria-label="Turn around"></button>
+          <button id="use" aria-label="Use"></button>
         </div>
       </div>
       <section id="ui">

@@ -112,7 +112,7 @@ export const feeds = [
       'Send power through the blue L socket with the left claw. Leave the cable attached.',
       'Complete the circuit with the orange R socket using the right claw.',
     ],
-    hint: 'In Studio A, aim at L and left-click. Then aim at R and right-click.',
+    hint: 'Connect L first. Keep the blue cable attached while connecting R.',
     solution: 'Left claw on L, right claw on R.',
   },
   {

@@ -1,3 +1,4 @@
+import { touch, installControls } from './touch.js';
 import { field } from './field.js';
 import { icon } from './icons.js';
 import { Sound } from './audio.js';
@@ -10,7 +11,7 @@ const el = (id) => document.getElementById(id),
   view = el('scene'),
   screen = el('display');
 const query = (s) => document.querySelector(s);
-const touch = matchMedia('(pointer:coarse)').matches;
+document.body.classList.toggle('touch', touch);
 const signal = (text) => '<div class="signal"><i></i>' + text + '</div>';
 const title = (sub, name) => signal(sub) + '<h2>' + name + '</h2>';
 const menu = (...list) =>
@@ -172,13 +173,14 @@ const ui = {
         title('Field manual', 'Controls') +
         (touch
           ? [
-              ['Walk / sprint', 'Drag left stick'],
-              ['Look', 'Swipe scene'],
-              ['Use / pick up', 'E'],
-              ['Fire launchers', 'L / R'],
-              ['Map & notes', 'M'],
-              ['Escape', 'Hold screen'],
-              ['Pause', 'Top right'],
+              ['Walk', 'Tap floor or drag stick'],
+              ['Sprint', 'Push stick to edge'],
+              ['Look', 'Swipe the scene'],
+              ['Turn around', 'Tap Turn'],
+              ['Use / collect', 'Tap the object'],
+              ['Fire / release', 'Tap the target'],
+              ['Map / hint / light', 'Top right'],
+              ['Escape', 'Hold the screen'],
             ]
           : [
               ['Walk forward', 'W / SPACE / MIDDLE CLICK'],
@@ -203,7 +205,9 @@ const ui = {
     if (m === 'failed')
       return (
         title('Tape interrupted', 'Signal lost') +
-        '<p>Mr. Noon caught you. Wait until you’re ready. Hold left click, W or the screen all the way to the exit. Steering is automatic.</p>' +
+        (touch
+          ? '<p>Mr. Noon caught you. When you’re ready, keep one finger on the screen until you reach the exit. Steering is automatic.</p>'
+          : '<p>Mr. Noon caught you. Wait until you’re ready. Hold left click or W all the way to the exit. Steering is automatic.</p>') +
         menu(['retry', 'rewind', 'Try again'], exit)
       );
     if (m === 'finish') {
@@ -298,6 +302,11 @@ const ui = {
         screen.requestPointerLock()?.catch(() => {});
       } catch {}
     }
+  },
+  toggleLight() {
+    this.game.light.visible = !this.game.light.visible;
+    el('lightButton').setAttribute('aria-pressed', this.game.light.visible);
+    this.s.fx('click');
   },
   iconState() {
     const mute = opts.mute || opts.volume === 0,
@@ -423,10 +432,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'KeyP' || k === 'Escape') ui.action('pause');
   if (k === 'KeyE') g.use();
   if (k === 'KeyM') ui.action('map');
-  if (k === 'KeyF') {
-    g.light.visible = !g.light.visible;
-    ui.s.fx('click');
-  }
+  if (k === 'KeyF') ui.toggleLight();
   if (k === 'KeyH') g.clue();
   if (k === 'KeyQ' || k === 'KeyR') g.fire(k === 'KeyQ' ? 0 : 1);
 });
@@ -441,70 +447,12 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('blur', () => {
   if (ui.mode === 'play') ui.page('pause');
 });
-window.addEventListener('resize', () => ui.game?.resize());
-screen.addEventListener('contextmenu', (e) => e.preventDefault());
-const swipes = new Map();
-screen.addEventListener('pointerdown', (e) => {
-  if (ui.mode !== 'play' || !(e.target === view || document.pointerLockElement === screen)) return;
-  if (ui.game.flee) {
-    ui.game.runHeld = true;
-    return;
-  }
-  if (e.button === 1) {
-    e.preventDefault();
-    ui.lock();
-    ui.game.walkButton = true;
-    return;
-  }
-  if (e.pointerType === 'touch') {
-    view.setPointerCapture(e.pointerId);
-    swipes.set(e.pointerId, [e.clientX, e.clientY]);
-    return;
-  }
-  ui.lock();
-  if (e.button === 0 || e.button === 2) ui.game.fire(e.button === 0 ? 0 : 1);
+ui.controls = installControls(ui, screen, view);
+window.addEventListener('resize', () => {
+  if (!ui.game) return;
+  if (touch) ui.game.resetInput();
+  ui.game.resize();
 });
-document.addEventListener('pointermove', (e) => {
-  if (ui.mode !== 'play') return;
-  if (e.pointerType === 'touch') {
-    const from = swipes.get(e.pointerId);
-    if (!from) return;
-    ui.game.look((e.clientX - from[0]) * 2.3, (e.clientY - from[1]) * 2.3);
-    swipes.set(e.pointerId, [e.clientX, e.clientY]);
-  } else if (document.pointerLockElement || e.buttons & 1) ui.game.look(e.movementX, e.movementY);
-});
-let stickID;
-function stickMove(e) {
-  if (ui.mode !== 'play' || e.pointerId !== stickID) return;
-  const b = el('stick').getBoundingClientRect(),
-    dx = e.clientX - b.x - b.width / 2,
-    dy = e.clientY - b.y - b.height / 2;
-  const m = Math.max(b.width * 0.37, Math.hypot(dx, dy));
-  ui.game.stick = [dx / m, -dy / m];
-  el('stick').firstElementChild.style.transform = 'translate(' + (dx / m) * 58 + '%,' + (dy / m) * 58 + '%)';
-}
-el('stick').onpointerdown = (e) => {
-  stickID = e.pointerId;
-  el('stick').setPointerCapture(stickID);
-  stickMove(e);
-};
-el('stick').onpointermove = stickMove;
-for (let ev of ['pointerup', 'pointercancel'])
-  document.addEventListener(ev, (e) => {
-    if (ui.game) {
-      ui.game.walkButton = false;
-      ui.game.runHeld = false;
-    }
-    swipes.delete(e.pointerId);
-    if (stickID === e.pointerId) {
-      stickID = null;
-      ui.game.stick = [0, 0];
-      el('stick').firstElementChild.style.transform = 'none';
-    }
-  });
-el('lt').onpointerdown = () => ui.game.fire(0);
-el('rt').onpointerdown = () => ui.game.fire(1);
-el('use').onpointerdown = () => ui.game.use();
 el('headphones').innerHTML = icon('phones') + 'HEADPHONES RECOMMENDED';
 el('date').innerHTML = 'SP ' + icon('tape') + ' OCT 31 1989';
 el('pause').innerHTML = icon('pause');

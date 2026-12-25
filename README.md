@@ -9,14 +9,33 @@ On October 31, 1989, Channel 09 broadcasts for the first time in twelve years. T
 ## Your first shift
 
 1. Select **New Game** to start empty-handed in Studio A. Look for the west entrance to the Prop Workshop. Follow the gold arrows to a service manual. Its last line tells you where to search for the **twin cable launchers**.
-2. Aim at the tools on the rack, move close, and click or press **E**. The two launchers are required for repairs and for operating studio equipment.
+2. Move close and tap the tools on the rack. With a mouse or keyboard, aim and click or press **E**. The two launchers are required for repairs and for operating studio equipment.
 3. Find the green terminal in each wing. Read the wing’s yellow manual to recover its missing instructions. Repair both terminals to restore power. Each prints half of a clue for the studio. There is no time limit on a repair.
-4. Open the map with **M**. It shows which way you’re facing, the manuals, terminals, cassette and your recovered clues. A dotted line marks the way out of each repaired wing. Combine both slips to operate the studio equipment and open the next shutter.
+4. Tap **Map** or press **M**. It shows which way you’re facing, the manuals, terminals, cassette and your recovered clues. A dotted line marks the way out of each repaired wing. Combine both slips to operate the studio equipment and open the next shutter.
 5. Listen to the tape under the TV with static in the first studio of each chapter. Keep track of the labels. They unlock a third possibility at the master feed.
 
 The six pairs of terminal puzzles cover signal routing, schedule deduction, sliding racks, linked lights, tank transfers and coupled dials. Each puzzle type has a harder second version. **Undo**, **Reset** and optional hints are available at every terminal.
 
 ## Controls
+
+### iPad and touchscreens
+
+Open the game in Safari. Touch controls appear automatically. Landscape gives you a wider view, and portrait keeps the controls within reach of both thumbs. Rotate the tablet at any time. Turning the screen or switching apps stops movement.
+
+| Action | Touch gesture |
+| --- | --- |
+| Walk with one finger | Tap a clear patch of floor. You walk straight to the green ring and stop at obstacles. |
+| Steer / sprint | Drag the left stick. Push to the rim to sprint. |
+| Look around | Swipe the scene, including while using the stick. |
+| Turn around | Tap **Turn** to face the other way and level the camera. |
+| Collect tools, open a manual or repair a terminal | Move close and tap the object, or point at it and tap the large action button. |
+| Use a cable | Tap a socket, reel or chime. The launcher is selected automatically. Tap a connected socket again to release it. |
+| Light, hints, map and pause | Use the four buttons at the top right. |
+| Escape | Keep one finger on the scene until you reach the exit. |
+
+If a panel is taller than the screen in Split View, swipe up inside it to see the remaining controls. You can adjust **Look speed** in Settings.
+
+### Keyboard and mouse
 
 | Action | Keyboard and mouse |
 | --- | --- |
@@ -30,8 +49,6 @@ The six pairs of terminal puzzles cover signal routing, schedule deduction, slid
 | Get help with the current objective | H |
 | Pause / close a panel | P to pause, Esc to pause or close a panel |
 | Escape | Hold left click, W, Space or Up |
-
-On touchscreens, use the left stick to walk, swipe to aim, and tap E to interact. L and R appear after you equip the launchers. Tap M for the map. Landscape orientation gives the widest view. Short screens can scroll within panels.
 
 ### Escapes
 
@@ -60,6 +77,8 @@ The HTTP server serves only the built files in `dist/` and listens on port 3000 
 ## Verify
 
 `npm test` builds a separate test bundle and runs a deterministic Chromium walkthrough. Set `CHROMIUM_PATH` if Chromium is installed somewhere other than `/usr/bin/chromium`. The walkthrough uses in-game movement, collision checks, aiming and terminal buttons. It tests the launcher pickup, mid-repair reload, maps, all puzzles, wrong inputs, practice, capture and retry, short escapes and all three endings. It skips redundant draws between checkpoints.
+
+Run `npm run test:ipad` for a separate Chromium walkthrough with iPad Mini touch emulation in both orientations. It checks simultaneous movement and look, tap-to-walk, touch targeting, rotation, interrupted gestures, repair controls and a one-finger escape.
 
 ## Credits
 

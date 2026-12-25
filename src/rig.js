@@ -360,7 +360,9 @@ export function createRig(camera) {
     phase+=dt*(pace*8.3+1.5);
     last=t;
     const view=clamp(camera.aspect/1.778,.29,1.56);
-    const scale=clamp(view**.64,.51,1.22);
+    // Compensate for the wider vertical view on a portrait tablet.
+    const framing = Math.tan(camera.fov * PI / 360) / Math.tan(34 * PI / 180);
+    const scale=clamp(view**.64,.51,1.22) * Math.sqrt(framing);
     hands.forEach((hand,i)=>{
       const {side,launcher,head,cable,mat,fingers,rest}=hand;
       const step=sin(phase)*side;
@@ -369,6 +371,8 @@ export function createRig(camera) {
         -.193+.004*sin(t*1.8+side*.32)+pace*(.01*step-.012)-.042*Math.max(0,1-view),
         -.50+.017*step*pace
       );
+      launcher.position.x *= framing;
+      launcher.position.y *= framing;
       launcher.rotation.set(.095+pace*step*.022,side*.14*view,side*(.04+.022*sin(t)));
       launcher.scale.set(side*scale,scale,scale);
       axis.copy(axial).applyQuaternion(launcher.quaternion);

@@ -1,4 +1,11 @@
 const icons = {
+  map: '<path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/>',
+  light: '<path d="M5 6h14l-1 4-3 3v8H9v-8l-3-3zM7 10h10m-5 4v2M12 1v2M5 2l1.5 1.5M19 2l-1.5 1.5"/>',
+  hint: '<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 2.83c-1 .4-1 1.1-1 2M12 17h.01"/>',
+  turn: '<path d="M4 13V9a7 7 0 1 1 14 0v12m-9-12-5 5-3-5" transform="translate(1 0)"/>',
+  use: '<path d="M6.6 13.3V5a1.55 1.55 0 0 1 3.1 0v5.5-7a1.55 1.55 0 0 1 3.1 0v7V5a1.55 1.55 0 0 1 3.1 0v6.4V7.6a1.55 1.55 0 0 1 3.1 0V15c0 4.6-2.5 7-6 7h-1.2c-2.8 0-4.4-1.5-5.4-3.3l-3.8-6.1c-.9-1.8 1-3.1 2.3-1.7l1.7 2.4Z"/>',
+  fire: '<circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
+  read: '<path d="M3 5c4-2 7-1 9 1 2-2 5-3 9-1v15c-4-2-7-1-9 1-2-2-5-3-9-1zM12 6v15"/>',
   play: '<path fill="currentColor" d="M5 3.6v16.8L20 12Z"/>',
   rewind: '<path d="M4 4v16m15-16L7 12l12 8z" fill="currentColor"/>',
   chapters:

@@ -4,6 +4,7 @@
   "description": "",
   "scripts": {
     "test": "node tests/play.mjs",
+    "test:ipad": "node tests/ipad.mjs",
     "build": "node build.js",
     "start": "node serve.js"
   },

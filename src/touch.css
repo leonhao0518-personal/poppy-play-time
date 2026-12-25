@@ -1,0 +1,313 @@
+/* Safe touch surfaces for iPadOS, including Split View and Safari toolbars. */
+body.touch {
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: env(safe-area-inset-left, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --pad-edge: clamp(20px, 4.3vmin, 52px);
+  --stick-size: clamp(114px, 19vmin, 174px);
+  --action-size: clamp(84px, 13vmin, 124px);
+  --command: clamp(50px, 7.4vmin, 66px);
+  --gap: clamp(7px, 1vmin, 13px);
+  --bar-edge: clamp(14px, 2.8vmin, 34px);
+  --edge: max(var(--bar-edge), var(--top), var(--bottom), var(--left), var(--right));
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch #display {
+  height: 100dvh;
+}
+/* Avoid delayed controls and full-screen grain animation on tablet GPUs. */
+.touch #panel > div,
+.touch #noise {
+  animation: none;
+}
+.touch .ingame #noise {
+  display: none;
+}
+.touch #consoleHost {
+  inset: var(--top) var(--right) var(--bottom) var(--left);
+}
+.touch #scene,
+.touch #hud,
+.touch #hud button {
+  touch-action: none;
+}
+.touch button {
+  touch-action: manipulation;
+}
+.touch #panel {
+  touch-action: pan-y;
+}
+.touch #panel button,
+.touch #quick button,
+.touch .file button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.touch #panel .ctrl {
+  width: min(80vw, 490px);
+}
+.touch #panel .ctrl b {
+  text-align: right;
+}
+.touch #touch {
+  display: block;
+}
+.touch #hud {
+  --surface: linear-gradient(135deg, #203031c2, #070e11c9 76%);
+  --rim: #e3e1c180;
+  --highlight: #ffdb9b;
+  --type: clamp(11px, 1.5vmin, 15px);
+}
+.touch #hud button,
+.touch #stick {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.24em;
+  pointer-events: auto;
+  color: var(--bone);
+  font:
+    700 var(--type)/1 Barlow,
+    sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.105em;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  box-shadow:
+    inset 0 0 0 3px #0711154d,
+    0 3px 10px #04060570;
+  border-radius: 11px;
+  padding: 0;
+  margin: 0;
+  text-shadow: 0 1px 3px #000;
+}
+.touch #hud button > *,
+.touch #stick > * {
+  pointer-events: none;
+}
+.touch #hud button {
+  top: calc(var(--top) + var(--bar-edge));
+  height: var(--command);
+  width: var(--command);
+}
+.touch #hud button svg {
+  width: 1.88em;
+  height: 1.88em;
+  stroke-width: 1.85;
+}
+.touch #hud button span {
+  display: block;
+  margin: 0;
+  color: inherit;
+}
+.touch #hud button:active {
+  border-color: #fff0c8;
+  background: #674831;
+  scale: 0.96;
+}
+.touch #pause {
+  right: calc(var(--right) + var(--bar-edge));
+  filter: none;
+}
+.touch #mapButton {
+  right: calc(var(--right) + var(--bar-edge) + var(--command) + var(--gap));
+}
+.touch #hintButton {
+  right: calc(var(--right) + var(--bar-edge) + (var(--command) + var(--gap)) * 2);
+}
+.touch #lightButton {
+  right: calc(var(--right) + var(--bar-edge) + (var(--command) + var(--gap)) * 3);
+}
+.touch #lightButton[aria-pressed='true'] {
+  color: var(--highlight);
+  border-color: #ffdd9da3;
+}
+.touch #objective {
+  top: calc(var(--top) + var(--bar-edge));
+  left: calc(var(--left) + var(--bar-edge));
+  max-width: calc(100vw - var(--left) - var(--right) - 2 * var(--bar-edge) - 4 * (var(--command) + var(--gap)));
+}
+.touch #goal {
+  font-size: clamp(17px, 2.64vmin, 28px);
+}
+.touch #hud:has(#touch[hidden]) #objective {
+  max-width: 72vw;
+}
+.touch #stick {
+  left: calc(var(--left) + var(--pad-edge));
+  bottom: calc(var(--bottom) + var(--pad-edge));
+  width: var(--stick-size);
+  height: var(--stick-size);
+  border-radius: 50%;
+  border-color: #e5f8e982;
+  background: radial-gradient(
+    circle,
+    #030a0c99 41%,
+    #1833346b 42%,
+    #10171a9c 68%,
+    #f7ffe847 69%,
+    #090d11b0 70%
+  );
+  touch-action: none;
+}
+.touch #stick svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  stroke-width: 2.1;
+  opacity: 0.9;
+}
+.touch #stick b {
+  position: absolute;
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 26%, #c1d0c5ae, #7c9691c2 72%);
+  border: 2px solid #f4f9e5cf;
+  box-shadow:
+    inset 0 0 0 4px #0c1e2336,
+    0 3px 8px #020d0f8c;
+}
+.touch #stick.held b {
+  background: #6fdcc8c4;
+  border-color: #c2ffed;
+}
+.touch #stick.held svg {
+  opacity: 0.56;
+}
+.touch #hud #turnButton,
+.touch #hud #use {
+  border-radius: 50%;
+  top: auto;
+}
+.touch #hud #use {
+  bottom: calc(var(--bottom) + var(--pad-edge) + 6px);
+  right: calc(var(--right) + var(--pad-edge));
+  height: var(--action-size);
+  width: var(--action-size);
+  font-size: clamp(15px, 2.1vmin, 22px);
+  border: 2px solid #fff3dace;
+  box-shadow:
+    inset 0 0 0 4px #0005,
+    inset 0 0 0 5px #fff3da5c,
+    0 2px 18px #02040685;
+}
+.touch #hud #use.ready {
+  --accent: #ffda96;
+  color: var(--accent);
+  border-color: var(--accent);
+  background: radial-gradient(circle, #483016ec, #17150fe0);
+}
+.touch #hud #use[data-tint='cyan'] {
+  --accent: #86f6ff;
+  background: #0b3337dd;
+}
+.touch #hud #use[data-tint='orange'] {
+  --accent: #ffb571;
+}
+.touch #hud #turnButton {
+  bottom: calc(var(--bottom) + var(--pad-edge) + var(--action-size) + 19px);
+  right: calc(var(--right) + var(--pad-edge));
+  height: calc(var(--command) + 10px);
+  width: calc(var(--command) + 10px);
+}
+.touch #hud #use:active {
+  filter: brightness(1.8);
+}
+.touch #target {
+  max-width: 70%;
+  width: max-content;
+  top: 56.8%;
+}
+.touch #subtitle {
+  top: 69%;
+  max-width: min(62vw, 660px);
+  font-size: clamp(18px, 2.68vmin, 29px);
+}
+.touch #help {
+  top: auto;
+  bottom: calc(var(--bottom) + 1.85vmin);
+  transform: translateX(-50%);
+  max-width: calc(100vw - (var(--pad-edge) + var(--stick-size)) * 2);
+  line-height: 1.5;
+  font-size: clamp(11px, 1.5vmin, 17px);
+  padding: 0.48em 0.86em;
+}
+.touch #hud:has(#touch[hidden]) :is(#subtitle, #help) {
+  max-width: min(86vw, 680px);
+}
+@media (max-width: 720px), (max-height: 525px) {
+  body.touch {
+    --command: 46px;
+    --gap: 6px;
+    --bar-edge: 13px;
+    --pad-edge: 21px;
+    --stick-size: 112px;
+    --action-size: 78px;
+  }
+  .touch #hud #turnButton {
+    bottom: calc(var(--bottom) + var(--pad-edge) + var(--action-size) + 12px);
+  }
+  .touch #goal {
+    font-size: 16px;
+  }
+  .touch #subtitle {
+    font-size: 17px;
+    top: 68%;
+    max-width: 61vw;
+  }
+  .touch #help {
+    font-size: 10px;
+    max-width: 55vw;
+  }
+}
+@media (max-width: 550px) and (orientation: portrait) {
+  .touch #objective {
+    top: calc(var(--top) + var(--bar-edge) + var(--command) + 12px);
+    max-width: 94vw;
+  }
+  .touch #route {
+    top: 28%;
+  }
+  .touch #subtitle {
+    top: 65%;
+    max-width: 88vw;
+  }
+  .touch #help {
+    max-width: 84vw;
+    bottom: calc(var(--bottom) + 162px);
+  }
+  .touch #stick {
+    bottom: calc(var(--bottom) + 26px);
+  }
+  .touch #hud #use {
+    bottom: calc(var(--bottom) + 23px);
+  }
+  .touch #hud #turnButton {
+    bottom: calc(var(--bottom) + 112px);
+  }
+}
+@media (max-height: 525px) and (orientation: landscape) {
+  .touch #panel button {
+    min-height: 36px;
+  }
+  .touch #panel .ctrl {
+    width: min(72vw, 410px);
+  }
+  .touch #subtitle {
+    max-width: 53vw;
+  }
+  .touch #help {
+    bottom: calc(var(--bottom) + 6px);
+  }
+  .touch #target {
+    top: 58%;
+    max-width: 55vw;
+  }
+}

@@ -636,57 +636,6 @@ input[type='checkbox'] {
 #touch {
   display: none;
 }
-@media (pointer: coarse) {
-  #touch {
-    display: block;
-  }
-  #touch > * {
-    position: absolute;
-    pointer-events: auto;
-    background: #10101085;
-    border: 1px solid #fff9;
-    border-radius: 50%;
-    bottom: 7vmin;
-    right: 6vmin;
-    width: 13vmin;
-    height: 13vmin;
-    font: 700 5vmin Barlow;
-  }
-  #touch #lt {
-    right: 22vmin;
-    color: #6beaf3;
-  }
-  #touch #rt {
-    color: #ff9a49;
-  }
-  #touch #use {
-    bottom: 22vmin;
-    width: 11vmin;
-    height: 11vmin;
-  }
-  #touch #stick {
-    left: 6vmin;
-    bottom: 6vmin;
-    width: 24vmin;
-    height: 24vmin;
-    display: grid;
-    place-items: center;
-  }
-  #stick b {
-    width: 44%;
-    height: 44%;
-    background: #fff6;
-    border-radius: 50%;
-  }
-  #help {
-    top: 96%;
-    font-size: 10px;
-  }
-  #subtitle {
-    top: 68%;
-    font-size: 17px;
-  }
-}
 @media (max-aspect-ratio: 1/1) {
   #art {
     background-position: 72% center;

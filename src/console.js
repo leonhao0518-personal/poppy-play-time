@@ -117,7 +117,7 @@ function runOrder(hard) {
     clue: hard
       ? 'Exactly three episodes separate Key and Garden. The log does not say which came first.'
       : 'Weather airs three slots after Shadows.',
-    how: 'Select two labels to swap them. Obey every scheduling note, including the one below.',
+    how: 'Select two labels to swap them. Follow the studio log and the service note.',
     hints: [
       hard
         ? 'Key and Garden can only occupy slots 1 and 5 or slots 2 and 6.'

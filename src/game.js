@@ -2,6 +2,7 @@ import * as T from 'three';
 import { createRig, createDisplayRig } from './rig.js';
 import { createPuppet } from './puppet.js';
 import { buildWorld, tunnel } from './world.js';
+import { touch, setAction } from './touch.js';
 import { Haunt } from './haunt.js';
 import { chapters, num, wings, feeds, tapeTags } from './script.js';
 
@@ -10,7 +11,7 @@ const V = T.Vector3,
   el = (id) => document.getElementById(id);
 const handName = ['LEFT', 'RIGHT'];
 const initialArm = () => ({ device: null, point: new V(), amount: 0, mode: 'idle', time: 0 });
-const touch = matchMedia('(pointer:coarse)').matches;
+
 export class Game {
   constructor(ui) {
     this.ui = ui;
@@ -23,6 +24,17 @@ export class Game {
       powerPreference: 'high-performance',
     });
     this.scene = new T.Scene();
+    if (touch) {
+      const target = new T.Mesh(
+        new T.RingGeometry(0.27, 0.33, 40),
+        new T.MeshBasicMaterial({ color: 0x92ffdf, transparent: true, opacity: 0.9, depthWrite: false }),
+      );
+      target.rotation.x = -Math.PI / 2;
+      target.visible = false;
+      this.scene.add(target);
+      this.destination = target;
+      this.tapRay = new T.Raycaster();
+    }
     this.cam = new T.PerspectiveCamera(68, 1, 0.035, 68);
     this.cam.rotation.order = 'YXZ';
     this.scene.add(this.cam);
@@ -62,11 +74,16 @@ export class Game {
     this.resize();
   }
   resize() {
-    this.cam.aspect = innerWidth / innerHeight;
+    const { clientWidth: width, clientHeight: height } = el('display');
+    if (!width || !height) return;
+    this.cam.aspect = width / height;
+    // Keep both studio sockets in view on a vertical tablet, with a cap
+    // on the field of view for especially narrow Split View windows.
+    if (touch) this.cam.fov = clamp(T.MathUtils.radToDeg(2 * Math.atan(0.66 / this.cam.aspect)), 68, 84);
     this.cam.updateProjectionMatrix();
     if (this.software && this.restAspect !== this.cam.aspect) {
       this.restAspect = this.cam.aspect;
-      this.rest.width = Math.min(1440, innerWidth * devicePixelRatio);
+      this.rest.width = Math.min(1440, width * devicePixelRatio);
       this.rest.height = this.rest.width / this.cam.aspect;
       this.renderer.setSize(this.rest.width, this.rest.height, false);
       this.rig.update(this.t || 0, 0, []);
@@ -78,11 +95,11 @@ export class Game {
     const scale = Math.min(
       1.45,
       devicePixelRatio,
-      Math.sqrt((this.software ? 375000 : 1850000) / (innerWidth * innerHeight)),
+      Math.sqrt((this.software ? 375000 : touch ? 1250000 : 1850000) / (width * height)),
     );
     this.renderer.setSize(
-      Math.round(innerWidth * scale * this.scale),
-      Math.round(innerHeight * scale * this.scale),
+      Math.round(width * scale * this.scale),
+      Math.round(height * scale * this.scale),
       false,
     );
   }
@@ -110,6 +127,7 @@ export class Game {
     this.a = [initialArm(), initialArm()];
     this.resetInput();
     this.light.visible = true;
+    el('lightButton').setAttribute('aria-pressed', 'true');
     this.cam.rotation.set(0, 0, 0, 'YXZ');
     this.cam.position.set(0, 1.66, [6.2, -9.4, tunnel.start, tunnel.end][step]);
     this.ending = undefined;
@@ -185,11 +203,15 @@ export class Game {
       total = 0;
     this.lastZone = zone;
     this.defaultTip = touch
-      ? 'Swipe to look   •   E to interact   •   Map for clues'
+      ? 'Tap floor to walk   •   Swipe to look   •   Tap objects'
       : 'W  Walk   •   Mouse  Look   •   E  Use   •   M  Map   •   H  Hint';
     if (step === 2) {
       name = this.practice ? 'Practice  /  Escape' : 'Service tunnel';
-      goal = this.running ? 'Keep holding to escape!' : 'Hold to run when you’re ready.';
+      goal = this.running
+        ? 'Keep holding to escape!'
+        : touch
+          ? 'Hold the screen when you’re ready.'
+          : 'Hold to run when you’re ready.';
       this.defaultTip = touch
         ? 'HOLD THE SCREEN   /   Auto-steering'
         : 'HOLD LEFT CLICK OR W   /   Auto-steering';
@@ -197,7 +219,7 @@ export class Game {
       name = 'Master feed';
       goal = 'Choose a switch or investigate the return monitor.';
       this.defaultTip = touch
-        ? 'Aim and tap L or R to choose  •  E for the monitor'
+        ? 'Tap a switch to choose   •   Tap the monitor to inspect it'
         : 'Aim and fire at a switch  •  E for the monitor';
     } else {
       if (zone >= 0) name = wings[this.offset + zone];
@@ -206,7 +228,12 @@ export class Game {
       count = progress.desk.reduce((n, d) => n + Number(!!d.read) + Number(!!d.solved), 0);
       if (progress.open) {
         total = count = 1;
-        goal = step === 0 ? 'Go through the open studio shutter.' : 'Enter the tunnel. Hold one button to run.';
+        goal =
+          step === 0
+            ? 'Go through the open studio shutter.'
+            : touch
+              ? 'Enter the tunnel. Hold the screen to run.'
+              : 'Enter the tunnel. Hold one button to run.';
       } else if (!this.equipment) {
         goal =
           zone === 0
@@ -224,7 +251,7 @@ export class Game {
                 ? 'Pull the reels in the order hidden in your notes.'
                 : 'Decode your field notes and play the chimes.';
           this.defaultTip = touch
-            ? 'L / R   Fire     •     Map   Notes'
+            ? 'Tap a target to fire   •   Map for clues'
             : 'LMB / RMB  Fire   •   M  Read clues   •   H  Hint';
         }
       } else if (zone >= 0 && !current.solved) {
@@ -243,7 +270,6 @@ export class Game {
     el('mapButton').hidden = step === 2;
     el('runBar').hidden = step !== 2;
     el('touch').hidden = step === 2;
-    el('lt').hidden = el('rt').hidden = !this.equipment;
   }
   hint(text, secs = 3) {
     this.helpEl.textContent = text;
@@ -263,15 +289,16 @@ export class Game {
     if (!this.ready) return this.ui.showMap();
     const card = this.feed;
     const answer = card.solution || card.code.join('   •   ');
-    this.say(this.hintLevel++ === 0 ? card.hint + '  Press H again for the solution.' : answer, 8);
+    this.say(
+      this.hintLevel++ === 0
+        ? card.hint + (touch ? '  Tap Hint again for the solution.' : '  Press H again for the solution.')
+        : answer,
+      8,
+    );
   }
-  use() {
-    if (this.caught || this.flee) return;
-    const { d } = this.aim();
-    if (d?.marker || d?.type === 'return') return this.open(d);
-    if (d?.type === 'tape') return this.playTape();
+  nearbyItem() {
     const p = this.cam.position;
-    const nearby = this.world.devices.find(
+    return this.world.devices.find(
       (k) =>
         k.room === this.step &&
         k.marker &&
@@ -279,8 +306,15 @@ export class Game {
         k.norm.dot(p.clone().sub(k.hit)) > 0 &&
         !(k.type === 'kit' && this.equipment),
     );
+  }
+  use() {
+    if (this.caught || this.flee) return;
+    const { d } = this.aim();
+    if (d?.marker || d?.type === 'return') return this.open(d);
+    if (d?.type === 'tape') return this.playTape();
+    const nearby = this.nearbyItem();
     if (nearby) return this.open(nearby);
-    if (this.step === 0 && Math.abs(p.x) < 9) this.playTape();
+    if (this.step === 0 && Math.abs(this.cam.position.x) < 9) this.playTape();
     else this.hint('Look directly at a manual or terminal and move closer.');
   }
   open(d) {
@@ -296,7 +330,7 @@ export class Game {
       this.save();
       this.say(
         touch
-          ? 'Twin launchers equipped. Tap L for cyan or R for orange.'
+          ? 'Launchers equipped. Tap a target to fire the matching cable.'
           : 'Twin launchers equipped. Left click fires cyan. Right click fires orange.',
         5,
       );
@@ -353,11 +387,12 @@ export class Game {
     this.wasSpeaking = false;
   }
   resetInput() {
+    this.ui.controls.reset();
+    this.stopWalking();
     this.keys.clear();
     this.runHeld = false;
     this.walkButton = false;
     this.stick = [0, 0];
-    el('stick').firstElementChild.style.transform = 'none';
   }
   look(x, y) {
     if (this.caught || this.flee) return;
@@ -365,9 +400,8 @@ export class Game {
     this.cam.rotation.y -= x * k;
     this.cam.rotation.x = clamp(this.cam.rotation.x - y * k, -1.24, 1.18);
   }
-  aim() {
+  aim(v = this.cam.getWorldDirection(new V())) {
     const p = this.cam.position,
-      v = this.cam.getWorldDirection(new V()),
       ray = new T.Ray(p, v);
     const point = new V(),
       box = new T.Box3();
@@ -380,7 +414,8 @@ export class Game {
       box.max.set(b.x + b.w / 2, b.height, b.z + b.d / 2);
       if (ray.intersectBox(box, point)) distance = Math.min(distance, p.distanceTo(point));
     }
-    if (v.y < -0.001) distance = Math.min(distance, -p.y / v.y);
+    const floor = v.y < -0.001 ? -p.y / v.y : Infinity;
+    distance = Math.min(distance, floor);
     if (v.y > 0.001) distance = Math.min(distance, (5.7 - p.y) / v.y);
     for (const d of this.world.devices) {
       if (this.step === 2 || d.room !== (this.step === 3 ? 2 : this.step) || d.done) continue;
@@ -400,11 +435,60 @@ export class Game {
         choice = d;
       }
     }
-    return { d: choice, hit: choice?.hit || ray.at(Math.max(0.75, distance - 0.1), new V()) };
+    return {
+      d: choice,
+      hit: choice?.hit || ray.at(Math.max(0.75, distance - 0.1), new V()),
+      floor: distance === floor ? floor : null,
+    };
   }
-  fire(i) {
+  stopWalking() {
+    if (this.destination) this.destination.visible = false;
+  }
+  turnAround() {
+    if (this.caught || this.flee) return;
+    this.stopWalking();
+    this.cam.rotation.set(0, this.cam.rotation.y + Math.PI, 0, 'YXZ');
+  }
+  tap(x, y) {
+    if (!this.tapRay || this.caught || this.flee || this.ending !== undefined) return;
+    this.stopWalking();
+    // Shoot a ray through the fingertip instead of moving the camera. The same
+    // wall checks and tool ranges apply as when aiming with the crosshair.
+    this.cam.updateMatrixWorld();
+    this.tapRay.setFromCamera({ x, y }, this.cam);
+    const result = this.aim(this.tapRay.ray.direction);
+    if (result.d) return this.act(result);
+    if (!result.floor || this.step > 1 || this.stick[0] || this.stick[1]) return;
+    this.tapRay.ray.at(result.floor, this.destination.position);
+    this.destination.position.y = 0.045;
+    this.destination.visible = true;
+  }
+  // A centered action remains useful for small or partially offscreen items.
+  touchTarget(d) {
+    if (d || this.step > 1) return d;
+    const item = this.nearbyItem();
+    if (item || this.step !== 0 || this.ui.tapes.includes(this.ch)) return item;
+    return this.world.devices.find((k) => k.type === 'tape' && this.cam.position.distanceTo(k.hit) <= 5.75);
+  }
+  act(result) {
     if (this.caught || this.flee || this.ending !== undefined) return;
-    const { d, hit } = this.aim();
+    this.stopWalking();
+    const aimed = result || this.aim();
+    const d = result ? result.d : this.touchTarget(aimed.d);
+    if (d?.marker || d?.type === 'return') return this.open(d);
+    if (d?.type === 'tape') return this.playTape();
+    if (!this.equipment) return this.clue();
+    const held = this.a.findIndex((a) => a.mode === 'hold');
+    const hand = d?.type === 'link' ? d.index : !d && held !== -1 ? held : this.a[0].mode === 'idle' ? 0 : 1;
+    if (this.a[hand].mode === 'hold' && d && this.a[hand].device !== d) {
+      this.hint('Tap the connected socket to release its cable.');
+      return;
+    }
+    this.fire(hand, aimed);
+  }
+  fire(i, aimed) {
+    if (this.caught || this.flee || this.ending !== undefined) return;
+    const { d, hit } = aimed || this.aim();
     if (d?.marker || d?.type === 'return') return this.open(d);
     if (d?.type === 'tape') return this.playTape();
     if (!this.equipment) {
@@ -471,7 +555,12 @@ export class Game {
       this.s.fx('catch');
       a.mode = 'hold';
       if (other.mode !== 'hold') {
-        this.hint('Cable locked. Fire the ' + handName[1 - i] + ' claw.', 5);
+        this.hint(
+          touch
+            ? 'Cable locked. Tap the other socket.'
+            : 'Cable locked. Fire the ' + handName[1 - i] + ' claw.',
+          5,
+        );
         return;
       }
       for (let j = 0; j < 2; j++) {
@@ -546,6 +635,22 @@ export class Game {
     let a = k('KeyD') - k('KeyA') + this.stick[0],
       b = Math.max(k('KeyW'), k('Space'), Number(this.walkButton)) - k('KeyS') + this.stick[1],
       length = Math.hypot(a, b);
+    if (length) this.stopWalking();
+    // Walk toward a tapped floor mark in world space. Turning to look is safe.
+    const dest = this.destination?.visible ? this.destination.position : null;
+    let remaining = 0;
+    if (dest) {
+      const dx = dest.x - p.x,
+        dz = dest.z - p.z,
+        yaw = this.cam.rotation.y;
+      remaining = Math.hypot(dx, dz);
+      if (remaining < 0.16) this.stopWalking();
+      else {
+        a = (Math.cos(yaw) * dx - Math.sin(yaw) * dz) / remaining;
+        b = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / remaining;
+        length = 1;
+      }
+    }
     const sprint = k('ShiftLeft') || k('ShiftRight') || Math.hypot(...this.stick) > 0.84;
     let target = Math.min(1, length) * (sprint ? 1.66 : 1);
     this.pace = T.MathUtils.damp(this.pace, target, 12, dt);
@@ -574,6 +679,7 @@ export class Game {
       }
     }
     if (this.step > 0) p.z = Math.min(p.z, [-1, -8.6, -24.6, tunnel.end + 1.15][this.step]);
+    if (dest && Math.hypot(dest.x - p.x, dest.z - p.z) >= remaining - 0.001) this.stopWalking();
     p.y =
       1.66 +
       (this.opts.quiet ? 0 : Math.sin(this.walk * 2) * 0.029 * this.pace + Math.sin(this.t * 1.93) * 0.008);
@@ -589,6 +695,7 @@ export class Game {
     this.s.fx('slam');
   }
   advance(step) {
+    this.stopWalking();
     this.step = step;
     this.progress = this.blankProgress();
     this.hintLevel = 0;
@@ -608,6 +715,7 @@ export class Game {
   }
   chase() {
     this.haunt.clear();
+    if (touch) this.resetInput();
     this.flee = true;
     this.running = false;
     this.runHeld = false;
@@ -621,9 +729,13 @@ export class Game {
     this.setGoal();
     this.hint(this.defaultTip, 0.1);
     this.say(
-      this.practice
-        ? 'Practice is safe. Hold one button to run, release it to stop.'
-        : 'The door is closing behind you. Hold one button to run.',
+      touch
+        ? this.practice
+          ? 'Practice is safe. Lift your finger to stop.'
+          : 'Keep one finger down until you reach the exit.'
+        : this.practice
+          ? 'Practice is safe. Hold one button to run, release it to stop.'
+          : 'The door is closing behind you. Hold one button to run.',
       3.5,
     );
     this.enemy.root.position.set(0, 0, -19.2);
@@ -770,9 +882,10 @@ export class Game {
       if (this.ending !== undefined) return;
       const d = this.aim().d;
       this.ret.classList.toggle('hot', !!d);
+      if (touch && !this.flee) setAction(this, this.touchTarget(d));
       let label = '';
       if (d) {
-        const action = touch ? 'TAP E' : 'CLICK / E';
+        const action = touch ? 'TAP' : 'CLICK / E';
         if (d.marker)
           label =
             (d.hit.distanceTo(this.cam.position) > 4.6 ? 'MOVE CLOSER' : action) +
